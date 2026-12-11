@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!Caddyfile
+!index.html
+!vite.config.js
+!package.json
+!package-lock.json
+!public/
+!public/**
+!src/
+!src/**
