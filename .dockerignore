@@ -1,6 +1,7 @@
 **
 !Dockerfile
-!Caddyfile
+!nginx/
+!nginx/**
 !index.html
 !vite.config.js
 !package.json

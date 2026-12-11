@@ -1,0 +1,27 @@
+# Sitio de G.I. ISAMISA para el Caddy compartido del servidor (/opt/caddy/sites/isamisa.caddy).
+# deploy.sh reemplaza __SITE_ADDRESS__ y __API_UPSTREAM__ con los valores del .env.
+
+__SITE_ADDRESS__ {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy __API_UPSTREAM__ {
+			lb_try_duration 15s
+		}
+	}
+
+	handle {
+		reverse_proxy isamisa-web:8080
+	}
+}

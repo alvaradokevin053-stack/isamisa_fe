@@ -1,0 +1,24 @@
+# Frontend de G.I. ISAMISA independiente del backend.
+# Se conecta a la red Docker compartida de Caddy con alias `isamisa-web` (sin exponer puertos).
+
+name: isamisa-fe
+
+services:
+  web:
+    container_name: isamisa-fe
+    image: ${WEB_IMAGE:?Define WEB_IMAGE en .env}:${WEB_TAG:-prod}
+    restart: unless-stopped
+    networks:
+      default:
+      caddy:
+        aliases: [isamisa-web]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:?Define CADDY_NETWORK en .env}

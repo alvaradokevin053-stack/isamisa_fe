@@ -1,166 +1,104 @@
-name: Desplegar por SSH
+# Push a `prod`: CI → imagen en GHCR → servidor (web nueva + sitio en Caddy).
+# Volver atrás: Actions → Deploy production → Run workflow con el SHA de una versión anterior.
+# Requiere `/opt/caddy` y la red Docker `caddy` en el servidor (secretos de `production`: SSH_HOST, SSH_USER, SSH_PRIVATE_KEY).
+
+name: Deploy production
 
 on:
-  workflow_call:
+  push:
+    branches: [prod]
+  workflow_dispatch:
     inputs:
-      image:
-        description: Referencia de la imagen de GHCR fijada por digest
-        type: string
-        required: true
-    secrets:
-      SSH_PRIVATE_KEY:
-        required: true
+      tag:
+        description: SHA de una imagen ya publicada (vacío = construir este commit)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production-isamisa-web
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/prod'
-    runs-on: ubuntu-24.04
-    environment: production
+  ci:
+    if: ${{ !inputs.tag }}
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Publicar imagen
+    needs: ci
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: read
+      packages: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        if: github.repository == 'alvaradokevin053-stack/isamisa_fe'
+      - uses: actions/checkout@v4
+      - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          persist-credentials: false
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }},${{ env.IMAGE }}:prod
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Actualizar la aplicación en el servidor
+  deploy:
+    name: Desplegar
+    needs: [ci, image]
+    if: ${{ always() && (needs.image.result == 'success' || (inputs.tag && needs.ci.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DIR: ${{ vars.DEPLOY_PATH || 'isamisa/isamisa_fe' }}
+      TAG: ${{ inputs.tag || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar SSH
         env:
-          IMAGE: ${{ inputs.image }}
-          GHCR_TOKEN: ${{ github.token }}
-          SSH_HOST: ${{ vars.SSH_HOST }}
-          SSH_USER: ${{ vars.SSH_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          HOST: ${{ secrets.SSH_HOST }}
+          USER: ${{ secrets.SSH_USER }}
+          PORT: ${{ secrets.SSH_PORT || 22 }}
         run: |
-          set -euo pipefail
-          component=${GITHUB_REPOSITORY##*/}
-          case "${GITHUB_REPOSITORY,,}" in
-            alvaradokevin053-stack/isamisa_be|alvaradokevin053-stack/isamisa_fe) ;;
-            *) echo "::error::Repositorio no autorizado para este despliegue."; exit 1 ;;
-          esac
-          expected="ghcr.io/${GITHUB_REPOSITORY,,}@"
-          digest=${IMAGE#"$expected"}
-          if [[ "$IMAGE" != "$expected$digest" || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::La imagen debe corresponder al repositorio y estar fijada por digest."
-            exit 1
-          fi
-          if [[ ! "$SSH_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || ! "$SSH_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ || -z "$SSH_PRIVATE_KEY" || -z "$SSH_KNOWN_HOSTS" ]]; then
-            echo "::error::Configura SSH_HOST, SSH_USER, SSH_PRIVATE_KEY y SSH_KNOWN_HOSTS."
-            exit 1
-          fi
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy && echo "$KEY" > ~/.ssh/deploy
+          cat > ~/.ssh/config <<EOF
+          Host server
+            HostName $HOST
+            Port $PORT
+            User $USER
+            IdentityFile ~/.ssh/deploy
+            StrictHostKeyChecking accept-new
+          EOF
 
-          umask 077
-          ssh_dir=$(mktemp -d)
-          staging=
-          cleanup() {
-            if [[ -n "$staging" ]]; then
-              "${remote[@]}" "rm -rf -- '$staging'" </dev/null || true
-            fi
-            rm -rf -- "$ssh_dir"
-          }
-          trap cleanup EXIT
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$ssh_dir/key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
-          unset SSH_PRIVATE_KEY
-          remote=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
-            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts"
-            -i "$ssh_dir/key" -l "$SSH_USER" "$SSH_HOST")
-          candidate=$("${remote[@]}" 'umask 077; mkdir -p isamisa/isamisa_fe isamisa/isamisa_be && mktemp -d isamisa/.incoming.XXXXXXXX')
-          if [[ ! "$candidate" =~ ^isamisa/\.incoming\.[A-Za-z0-9]{8}$ ]]; then
-            echo "::error::El servidor no devolvió un directorio temporal válido."
-            exit 1
-          fi
-          staging=$candidate
+      - name: Compose y script al día
+        run: |
+          ssh server "mkdir -p $DIR/scripts $DIR/caddy"
+          scp docker-compose.yml .env.example "server:$DIR/"
+          scp scripts/deploy.sh "server:$DIR/scripts/"
+          scp caddy/site.caddy "server:$DIR/caddy/"
+          ssh server "chmod +x $DIR/scripts/deploy.sh"
 
-          printf '%s' "$GHCR_TOKEN" | "${remote[@]}" \
-            "docker --config '$staging/registry' login ghcr.io --username '$GITHUB_ACTOR' --password-stdin"
-          unset GHCR_TOKEN
-          "${remote[@]}" "docker --config '$staging/registry' pull '$IMAGE'"
-
-          if [[ "$component" == isamisa_fe ]]; then
-            tar -cf - compose.yaml compose.release.yaml Caddyfile | "${remote[@]}" "tar -xf - -C '$staging'"
-          fi
-
-          "${remote[@]}" "bash -s -- '$staging' '$component' '$IMAGE' '$GITHUB_RUN_NUMBER'" <<'DEPLOY'
-          set -euo pipefail
-          umask 077
-          staging=$1
-          component=$2
-          image=$3
-          run_number=$4
-          root=$HOME/isamisa
-          frontend=$root/isamisa_fe
-          backend=$root/isamisa_be
-
-          exec 9>"$root/.deploy.lock"
-          flock -w 180 9
-
-          release_file="$root/$component/release"
-          if [[ -f "$release_file" ]]; then
-            read -r previous_run _ < "$release_file"
-            if (( previous_run > run_number )); then
-              echo 'Ya se aplicó una ejecución más reciente.'
-              exit 0
-            fi
-          fi
-
-          read_image() {
-            if [[ -f "$1/release" ]]; then
-              read -r _ deployed_image < "$1/release"
-              printf '%s' "$deployed_image"
-            fi
-          }
-
-          previous_backend=$(read_image "$backend")
-          previous_frontend=$(read_image "$frontend")
-          export BACKEND_IMAGE=$previous_backend FRONTEND_IMAGE=$previous_frontend
-          compose_dir=$frontend
-          if [[ "$component" == isamisa_fe ]]; then
-            FRONTEND_IMAGE=$image
-            compose_dir="$HOME/$staging"
-          else
-            BACKEND_IMAGE=$image
-          fi
-
-          persist_release() {
-            if [[ "$component" == isamisa_fe ]]; then
-              cp "$compose_dir"/compose.yaml "$compose_dir"/compose.release.yaml "$compose_dir"/Caddyfile "$frontend/"
-            fi
-            printf '%s %s\n' "$run_number" "$image" > "$release_file.tmp"
-            mv "$release_file.tmp" "$release_file"
-          }
-
-          if [[ -z "$BACKEND_IMAGE" || -z "$FRONTEND_IMAGE" ]]; then
-            persist_release
-            echo 'Imagen registrada. Se iniciará Compose al recibir la otra imagen.'
-            exit 0
-          fi
-          env_file=$frontend/.env.production
-          if [[ ! -r "$env_file" ]]; then
-            echo "Configura $env_file antes de iniciar Compose." >&2
-            exit 1
-          fi
-
-          apply_compose() {
-            local config_dir=$1
-            local -a compose=(docker compose --project-directory "$frontend" --env-file "$env_file"
-              -f "$config_dir/compose.yaml" -f "$config_dir/compose.release.yaml")
-            "${compose[@]}" config --quiet &&
-              "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 120 &&
-              "${compose[@]}" ps
-          }
-
-          if apply_compose "$compose_dir"; then
-            persist_release
-            exit 0
-          fi
-
-          if [[ -n "$previous_backend" && -n "$previous_frontend" ]]; then
-            echo 'Falló el despliegue. Se intentará recuperar la versión anterior.' >&2
-            BACKEND_IMAGE=$previous_backend FRONTEND_IMAGE=$previous_frontend apply_compose "$frontend" || true
-          fi
-          exit 1
-          DEPLOY
+      - name: Levantar la web nueva
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          echo "$GHCR_TOKEN" | ssh server "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+          ssh server "bash $DIR/scripts/deploy.sh $TAG" || failed=1
+          ssh server "docker logout ghcr.io"
+          exit ${failed:-0}
