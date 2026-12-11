@@ -1,63 +1,166 @@
-name: Desplegar en producción
+name: Desplegar por SSH
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      backend_digest:
-        description: Digest sha256 de la imagen del backend
+      image:
+        description: Referencia de la imagen de GHCR fijada por digest
         type: string
         required: true
-      frontend_digest:
-        description: Digest sha256 de la imagen del frontend
-        type: string
+    secrets:
+      SSH_PRIVATE_KEY:
         required: true
-
-permissions:
-  contents: read
-  packages: read
-
-concurrency:
-  group: grupo-isamisa-produccion
-  cancel-in-progress: false
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, x64, isamisa-production]
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.repository == 'alvaradokevin053-stack/isamisa_fe'
         with:
           persist-credentials: false
 
-      - name: Descargar imágenes y desplegar
+      - name: Actualizar la aplicación en el servidor
         env:
+          IMAGE: ${{ inputs.image }}
           GHCR_TOKEN: ${{ github.token }}
-          BACKEND_DIGEST: ${{ inputs.backend_digest }}
-          FRONTEND_DIGEST: ${{ inputs.frontend_digest }}
-          PRODUCTION_ENV_FILE: ${{ vars.PRODUCTION_ENV_FILE || '/etc/isamisa/.env.production' }}
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          if [[ ! "$BACKEND_DIGEST" =~ ^sha256:[a-f0-9]{64}$ || ! "$FRONTEND_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Introduce los dos digests sha256 completos publicados en GHCR."
+          component=${GITHUB_REPOSITORY##*/}
+          case "${GITHUB_REPOSITORY,,}" in
+            alvaradokevin053-stack/isamisa_be|alvaradokevin053-stack/isamisa_fe) ;;
+            *) echo "::error::Repositorio no autorizado para este despliegue."; exit 1 ;;
+          esac
+          expected="ghcr.io/${GITHUB_REPOSITORY,,}@"
+          digest=${IMAGE#"$expected"}
+          if [[ "$IMAGE" != "$expected$digest" || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::La imagen debe corresponder al repositorio y estar fijada por digest."
             exit 1
           fi
-          if [[ ! -r "$PRODUCTION_ENV_FILE" ]]; then
-            echo "::error::El runner no puede leer PRODUCTION_ENV_FILE."
+          if [[ ! "$SSH_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || ! "$SSH_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ || -z "$SSH_PRIVATE_KEY" || -z "$SSH_KNOWN_HOSTS" ]]; then
+            echo "::error::Configura SSH_HOST, SSH_USER, SSH_PRIVATE_KEY y SSH_KNOWN_HOSTS."
             exit 1
           fi
-          export BACKEND_IMAGE="ghcr.io/alvaradokevin053-stack/isamisa_be@$BACKEND_DIGEST"
-          export FRONTEND_IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}@$FRONTEND_DIGEST"
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d)
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          unset GHCR_TOKEN
 
-          compose=(docker compose --env-file "$PRODUCTION_ENV_FILE" -f compose.yaml -f compose.release.yaml)
-          "${compose[@]}" config --quiet
-          "${compose[@]}" pull
-          "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 120
-          "${compose[@]}" ps
-          printf 'Backend: `%s`\n\nFrontend: `%s`\n' "$BACKEND_IMAGE" "$FRONTEND_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          staging=
+          cleanup() {
+            if [[ -n "$staging" ]]; then
+              "${remote[@]}" "rm -rf -- '$staging'" </dev/null || true
+            fi
+            rm -rf -- "$ssh_dir"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
+          unset SSH_PRIVATE_KEY
+          remote=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+            -i "$ssh_dir/key" -l "$SSH_USER" "$SSH_HOST")
+          candidate=$("${remote[@]}" 'umask 077; mkdir -p isamisa/isamisa_fe isamisa/isamisa_be && mktemp -d isamisa/.incoming.XXXXXXXX')
+          if [[ ! "$candidate" =~ ^isamisa/\.incoming\.[A-Za-z0-9]{8}$ ]]; then
+            echo "::error::El servidor no devolvió un directorio temporal válido."
+            exit 1
+          fi
+          staging=$candidate
+
+          printf '%s' "$GHCR_TOKEN" | "${remote[@]}" \
+            "docker --config '$staging/registry' login ghcr.io --username '$GITHUB_ACTOR' --password-stdin"
+          unset GHCR_TOKEN
+          "${remote[@]}" "docker --config '$staging/registry' pull '$IMAGE'"
+
+          if [[ "$component" == isamisa_fe ]]; then
+            tar -cf - compose.yaml compose.release.yaml Caddyfile | "${remote[@]}" "tar -xf - -C '$staging'"
+          fi
+
+          "${remote[@]}" "bash -s -- '$staging' '$component' '$IMAGE' '$GITHUB_RUN_NUMBER'" <<'DEPLOY'
+          set -euo pipefail
+          umask 077
+          staging=$1
+          component=$2
+          image=$3
+          run_number=$4
+          root=$HOME/isamisa
+          frontend=$root/isamisa_fe
+          backend=$root/isamisa_be
+
+          exec 9>"$root/.deploy.lock"
+          flock -w 180 9
+
+          release_file="$root/$component/release"
+          if [[ -f "$release_file" ]]; then
+            read -r previous_run _ < "$release_file"
+            if (( previous_run > run_number )); then
+              echo 'Ya se aplicó una ejecución más reciente.'
+              exit 0
+            fi
+          fi
+
+          read_image() {
+            if [[ -f "$1/release" ]]; then
+              read -r _ deployed_image < "$1/release"
+              printf '%s' "$deployed_image"
+            fi
+          }
+
+          previous_backend=$(read_image "$backend")
+          previous_frontend=$(read_image "$frontend")
+          export BACKEND_IMAGE=$previous_backend FRONTEND_IMAGE=$previous_frontend
+          compose_dir=$frontend
+          if [[ "$component" == isamisa_fe ]]; then
+            FRONTEND_IMAGE=$image
+            compose_dir="$HOME/$staging"
+          else
+            BACKEND_IMAGE=$image
+          fi
+
+          persist_release() {
+            if [[ "$component" == isamisa_fe ]]; then
+              cp "$compose_dir"/compose.yaml "$compose_dir"/compose.release.yaml "$compose_dir"/Caddyfile "$frontend/"
+            fi
+            printf '%s %s\n' "$run_number" "$image" > "$release_file.tmp"
+            mv "$release_file.tmp" "$release_file"
+          }
+
+          if [[ -z "$BACKEND_IMAGE" || -z "$FRONTEND_IMAGE" ]]; then
+            persist_release
+            echo 'Imagen registrada. Se iniciará Compose al recibir la otra imagen.'
+            exit 0
+          fi
+          env_file=$frontend/.env.production
+          if [[ ! -r "$env_file" ]]; then
+            echo "Configura $env_file antes de iniciar Compose." >&2
+            exit 1
+          fi
+
+          apply_compose() {
+            local config_dir=$1
+            local -a compose=(docker compose --project-directory "$frontend" --env-file "$env_file"
+              -f "$config_dir/compose.yaml" -f "$config_dir/compose.release.yaml")
+            "${compose[@]}" config --quiet &&
+              "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 120 &&
+              "${compose[@]}" ps
+          }
+
+          if apply_compose "$compose_dir"; then
+            persist_release
+            exit 0
+          fi
+
+          if [[ -n "$previous_backend" && -n "$previous_frontend" ]]; then
+            echo 'Falló el despliegue. Se intentará recuperar la versión anterior.' >&2
+            BACKEND_IMAGE=$previous_backend FRONTEND_IMAGE=$previous_frontend apply_compose "$frontend" || true
+          fi
+          exit 1
+          DEPLOY

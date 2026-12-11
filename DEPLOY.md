@@ -1,23 +1,36 @@
 # Despliegue de G.I. ISAMISA con Docker
 
-## Despliegue desde GitHub Actions
+## Despliegue automático desde la rama `prod`
 
-Los repositorios `alvaradokevin053-stack/isamisa_be` e `isamisa_fe` publican imágenes Linux x64 en GHCR al actualizar `main`. El workflow **Desplegar en producción** se ejecuta manualmente desde `isamisa_fe` y despliega un par de imágenes identificado por sus digests.
+En cada push a `prod`, el repositorio correspondiente publica su imagen en GHCR y actualiza ese componente por SSH. Los pushes a `main` solo publican imágenes. Cada workflow usa su propio `GITHUB_TOKEN` para transferir al servidor la imagen de su repositorio. GitHub Actions ejecuta estos trabajos en runners hospedados.
 
-### Preparación inicial
+### Preparar GitHub
 
-1. Registra un runner dedicado en **isamisa_fe → Settings → Actions → Runners**. Usa Linux x64, la etiqueta `isamisa-production` y configura el runner como servicio. Su usuario necesita acceso a Docker Engine, al plugin Compose v2.24.4 o superior instalado a nivel del sistema, y acceso de salida a GitHub y GHCR. Restringe el runner a este repositorio privado y limita quién puede modificar sus workflows. El runner tiene acceso al entorno de producción y a Docker.
-2. Crea el entorno `production` en **Settings → Environments** de `isamisa_fe`. Restringe el despliegue a `main` y activa revisores si tu plan los admite.
-3. Copia `.env.production.example` a `/etc/isamisa/.env.production` en el servidor y completa la tabla de configuración de esta guía. Restringe el archivo al usuario del runner o a un grupo autorizado. Puedes definir `PRODUCTION_ENV_FILE` como variable del entorno `production` si usas otra ruta absoluta. Los secretos de MySQL y la contraseña inicial permanecen en el servidor.
-4. Cuando el workflow del backend publique por primera vez, abre los ajustes del paquete **isamisa_be** en GHCR. En **Manage Actions access**, añade `isamisa_fe` con rol **Read**. Ambos paquetes pueden permanecer privados.
+1. En ambos repositorios, define `SSH_HOST` y `SSH_USER` como variables en **Settings → Secrets and variables → Actions**. Usa el nombre DNS o IPv4 sin puerto para `SSH_HOST`. El workflow se conecta por el puerto SSH 22.
+2. Guarda `SSH_PRIVATE_KEY` como secreto de Actions en ambos repositorios. Usa una clave de despliegue que pueda autenticarse sin pedir una contraseña interactiva.
+3. Define `SSH_KNOWN_HOSTS` en ambos repositorios como variable de Actions. Copia la entrada de `known_hosts` correspondiente al servidor y verifica su huella con el administrador antes de guardarla. Así SSH puede comprobar la identidad del servidor.
+4. Crea el entorno `production` en ambos repositorios y, si el plan lo permite, limita sus despliegues a `prod`. Protege la rama `prod` y controla quién puede cambiar sus workflows.
+5. En **isamisa_fe → Settings → Actions → General → Access**, permite que `isamisa_be` reutilice el workflow del frontend. Si los repositorios son privados, la opción debe permitir el acceso desde los repositorios privados del mismo propietario.
+6. Publica primero `prod` en `isamisa_fe` para que exista el workflow reutilizable y después publica `prod` en `isamisa_be`.
 
-### Publicar y desplegar una versión
+### Preparar el servidor
 
-1. Sube los cambios a `main` de cada repositorio. En la pestaña **Actions**, verifica que las publicaciones de las imágenes terminaron correctamente. Copia el digest `sha256:...` del resumen de cada publicación.
-2. En **isamisa_fe → Actions → Desplegar en producción → Run workflow**, selecciona `main` e introduce ambos digests. El runner descarga las dos imágenes antes de recrear los contenedores y espera sus comprobaciones de salud. El resumen identifica las imágenes desplegadas.
-3. Comprueba desde la LAN o VPN que la URL HTTPS carga y que `/api/health` responde. Si necesitas volver a una versión anterior y el esquema de MySQL es compatible, ejecuta el mismo workflow con el par de digests anterior. La operación restaura las imágenes de aplicación. Los datos de MySQL y los volúmenes requieren sus propios respaldos para una restauración.
+El servidor Linux debe ser accesible por SSH desde los runners hospedados de GitHub y disponer de Docker Engine y Compose v2.24.4 o superior. El usuario SSH necesita acceso a Docker y permisos de escritura en su carpeta `isamisa`. Instala también `flock` (paquete `util-linux`). El servicio web puede seguir vinculado a una IP de LAN o VPN mediante `APP_BIND_IP`.
 
-Puedes ver los contenedores en el servidor con `docker ps --filter label=com.docker.compose.project=grupo-isamisa`. Para copiar el certificado de la CA interna sin un checkout en el servidor, identifica el contenedor frontend con ese comando y usa `docker cp <contenedor-frontend>:/data/caddy/pki/authorities/local/root.crt /tmp/isamisa-root.crt`.
+Bajo el directorio personal de `SSH_USER`, usa esta estructura:
+
+```text
+~/isamisa/
+├── isamisa_be/             # Referencia de la imagen del backend
+└── isamisa_fe/             # Compose, Caddyfile y referencia de la imagen frontend
+    └── .env.production     # Configuración y secretos, creados en el servidor
+```
+
+Crea `~/isamisa/isamisa_fe/.env.production` con los valores de la tabla inferior antes de publicar ambas ramas. Protege el archivo con `chmod 600`. El workflow deja los archivos de Compose y el `Caddyfile` en la carpeta del frontend. El código de ambos componentes se ejecuta desde las imágenes publicadas.
+
+La primera publicación registra su imagen a la espera de la otra. Al estar disponibles ambas imágenes, Compose arranca la aplicación. Cada actualización posterior conserva la otra imagen y comparte un bloqueo de despliegue en el servidor. Si falla una actualización y hay un par previo registrado, el workflow intenta restaurar las imágenes anteriores. MySQL y las evidencias conservan sus volúmenes y respaldos independientes.
+
+Verifica el estado desde el servidor con `docker ps --filter label=com.docker.compose.project=grupo-isamisa` y prueba la URL HTTPS y `/api/health` desde la LAN o VPN. Para copiar el certificado de la CA interna, identifica el contenedor frontend con ese comando y usa `docker cp <contenedor-frontend>:/data/caddy/pki/authorities/local/root.crt /tmp/isamisa-root.crt`.
 
 ## Preparar el servidor y compilar localmente
 
