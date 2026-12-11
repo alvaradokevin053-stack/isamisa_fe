@@ -1,0 +1,8 @@
+services:
+  backend:
+    build: !reset null
+    image: "${BACKEND_IMAGE:?Define la imagen del backend publicada en GHCR}"
+
+  frontend:
+    build: !reset null
+    image: "${FRONTEND_IMAGE:?Define la imagen del frontend publicada en GHCR}"

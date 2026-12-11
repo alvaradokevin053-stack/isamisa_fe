@@ -1,6 +1,25 @@
 # Despliegue de G.I. ISAMISA con Docker
 
-## Preparar el servidor
+## Despliegue desde GitHub Actions
+
+Los repositorios `alvaradokevin053-stack/isamisa_be` e `isamisa_fe` publican imágenes Linux x64 en GHCR al actualizar `main`. El workflow **Desplegar en producción** se ejecuta manualmente desde `isamisa_fe` y despliega un par de imágenes identificado por sus digests.
+
+### Preparación inicial
+
+1. Registra un runner dedicado en **isamisa_fe → Settings → Actions → Runners**. Usa Linux x64, la etiqueta `isamisa-production` y configura el runner como servicio. Su usuario necesita acceso a Docker Engine, al plugin Compose v2.24.4 o superior instalado a nivel del sistema, y acceso de salida a GitHub y GHCR. Restringe el runner a este repositorio privado y limita quién puede modificar sus workflows. El runner tiene acceso al entorno de producción y a Docker.
+2. Crea el entorno `production` en **Settings → Environments** de `isamisa_fe`. Restringe el despliegue a `main` y activa revisores si tu plan los admite.
+3. Copia `.env.production.example` a `/etc/isamisa/.env.production` en el servidor y completa la tabla de configuración de esta guía. Restringe el archivo al usuario del runner o a un grupo autorizado. Puedes definir `PRODUCTION_ENV_FILE` como variable del entorno `production` si usas otra ruta absoluta. Los secretos de MySQL y la contraseña inicial permanecen en el servidor.
+4. Cuando el workflow del backend publique por primera vez, abre los ajustes del paquete **isamisa_be** en GHCR. En **Manage Actions access**, añade `isamisa_fe` con rol **Read**. Ambos paquetes pueden permanecer privados.
+
+### Publicar y desplegar una versión
+
+1. Sube los cambios a `main` de cada repositorio. En la pestaña **Actions**, verifica que las publicaciones de las imágenes terminaron correctamente. Copia el digest `sha256:...` del resumen de cada publicación.
+2. En **isamisa_fe → Actions → Desplegar en producción → Run workflow**, selecciona `main` e introduce ambos digests. El runner descarga las dos imágenes antes de recrear los contenedores y espera sus comprobaciones de salud. El resumen identifica las imágenes desplegadas.
+3. Comprueba desde la LAN o VPN que la URL HTTPS carga y que `/api/health` responde. Si necesitas volver a una versión anterior y el esquema de MySQL es compatible, ejecuta el mismo workflow con el par de digests anterior. La operación restaura las imágenes de aplicación. Los datos de MySQL y los volúmenes requieren sus propios respaldos para una restauración.
+
+Puedes ver los contenedores en el servidor con `docker ps --filter label=com.docker.compose.project=grupo-isamisa`. Para copiar el certificado de la CA interna sin un checkout en el servidor, identifica el contenedor frontend con ese comando y usa `docker cp <contenedor-frontend>:/data/caddy/pki/authorities/local/root.crt /tmp/isamisa-root.crt`.
+
+## Preparar el servidor y compilar localmente
 
 - Usa un servidor Linux con Docker Engine y el plugin Docker Compose v2. Clona los repositorios en carpetas hermanas llamadas `frontend` y `backend`. Para otra ubicación del backend, ajusta `BACKEND_CONTEXT` en el entorno de Compose.
 - Usa una base MySQL existente o crea una base vacía con `utf8mb4`. El contenedor debe poder resolver y alcanzar su servidor. El usuario de MySQL necesita permisos sobre esa base para las operaciones de la aplicación y la creación inicial de tablas. Si actualizas una base existente, respáldala junto con las evidencias y verifica la compatibilidad del esquema antes del arranque.
