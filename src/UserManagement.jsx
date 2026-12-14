@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, Plus, Save, UserRound, Users } from 'lucide-react';
+import { KeyRound, Plus, Save, Trash2, UserRound, Users } from 'lucide-react';
 import { api } from './api';
 
 const moduleOptions = [
@@ -143,6 +143,31 @@ export default function UserManagement({ currentUser, setCurrentUser }) {
     }
   }
 
+  async function deleteUser(user) {
+    if (!window.confirm(`¿Eliminar la cuenta de ${user.display_name} (${user.username})? Se cerrarán sus sesiones y perderá el acceso.`)) return;
+
+    setBusy(true);
+    setMessage('');
+    try {
+      await api(`/api/users/${user.id}`, { method: 'DELETE' });
+      setUsers(value => value.filter(account => account.id !== user.id));
+      setResetPasswords(value => {
+        const remaining = { ...value };
+        delete remaining[user.id];
+        return remaining;
+      });
+      if (editingId === user.id) {
+        setEditingId(null);
+        setForm(emptyUser());
+      }
+      setMessage(`Se eliminó la cuenta de ${user.username}.`);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <div className="user-settings">
     <section className="panel">
       <div className="panel-title"><div><h2>Mi cuenta</h2><p>Actualiza tu contraseña de acceso.</p></div><UserRound size={18}/></div>
@@ -173,8 +198,13 @@ export default function UserManagement({ currentUser, setCurrentUser }) {
         <h3>Cuentas registradas</h3>
         {users.map(user => <article className="user-list-row" key={user.id}>
           <div className="user-list-info"><b>{user.display_name}</b><span>{user.username} · {user.job_title || user.role}</span><small>{user.permissions.length} módulos · {user.active ? 'Activa' : 'Desactivada'}</small></div>
-          <button type="button" className="secondary compact-btn" onClick={() => startEdit(user)}>Editar</button>
-          {user.id !== currentUser.id && <div className="user-reset-control"><input type="password" minLength={8} autoComplete="new-password" aria-label={`Nueva contraseña temporal para ${user.username}`} placeholder="Clave temporal" value={resetPasswords[user.id] || ''} onChange={event => setResetPasswords(value => ({ ...value, [user.id]: event.target.value }))}/><button type="button" className="secondary compact-btn" disabled={busy} onClick={() => resetPassword(user)}>Restablecer</button></div>}
+          <div className="user-list-actions">
+            <button type="button" className="secondary compact-btn" disabled={busy} onClick={() => startEdit(user)}>Editar</button>
+            {user.id !== currentUser.id && <>
+              <div className="user-reset-control"><input type="password" minLength={8} autoComplete="new-password" aria-label={`Nueva contraseña temporal para ${user.username}`} placeholder="Clave temporal" value={resetPasswords[user.id] || ''} onChange={event => setResetPasswords(value => ({ ...value, [user.id]: event.target.value }))}/><button type="button" className="secondary compact-btn" disabled={busy} onClick={() => resetPassword(user)}>Restablecer</button></div>
+              <button type="button" className="secondary compact-btn user-delete-button" aria-label={`Eliminar usuario ${user.username}`} disabled={busy} onClick={() => deleteUser(user)}><Trash2 size={14}/> Eliminar</button>
+            </>}
+          </div>
         </article>)}
       </div>
     </section>}

@@ -419,13 +419,16 @@
 .user-permissions input,.user-active-toggle input{accent-color:#176b9b}
 .user-admin-form .form-actions{margin-top:13px}
 .user-list{margin-top:20px}
-.user-list-row{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(210px,1fr);align-items:center;gap:10px;padding:12px 0;border-top:1px solid #edf1f4}
-.user-list-info{display:flex;flex-direction:column;gap:4px;min-width:0}
+.user-list-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #edf1f4}
+.user-list-info{display:flex;flex:1 1 150px;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
 .user-list-info b{color:#294a63;font-size:11px}
 .user-list-info span,.user-list-info small{color:#8292a1;font-size:10px}
-.user-reset-control{display:flex;gap:6px}
-.user-reset-control input{width:100%;min-width:0;border:1px solid #dfe6ed;border-radius:7px;padding:0 9px;font:11px 'DM Sans'}
+.user-list-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.user-reset-control{display:flex;gap:6px;min-width:0}
+.user-reset-control input{width:112px;min-width:0;border:1px solid #dfe6ed;border-radius:7px;padding:0 9px;font:11px 'DM Sans'}
+.user-delete-button{color:#b4232c;border-color:#efc0c3}
+.user-delete-button:hover:not(:disabled){background:#fff0f0}
 .user-feedback{padding:11px 13px;border:1px solid #d4e6f0;border-radius:8px;background:#f2f8fb;color:#315b79;font-size:11px}
 @media(max-width:850px){.user-password-form{grid-template-columns:1fr 1fr}.user-permissions>div{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.auth-card{padding:22px}.user-password-form{grid-template-columns:1fr}.user-list-row{grid-template-columns:minmax(0,1fr) auto}.user-reset-control{grid-column:1/-1}.user-admin-form{padding:12px}.user-permissions>div{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.auth-card{padding:22px}.user-password-form{grid-template-columns:1fr}.user-list-info{flex-basis:100%}.user-admin-form{padding:12px}.user-permissions>div{grid-template-columns:1fr 1fr}}
 .module-loading{display:grid;min-height:180px;place-items:center;color:#62788d;font-size:13px}
