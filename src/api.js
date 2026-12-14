@@ -1,6 +1,8 @@
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+export const apiUrl = path => `${BASE}${path}`;
+
 export async function api(path, options = {}) {
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await fetch(apiUrl(path), {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options
@@ -15,7 +17,7 @@ export async function api(path, options = {}) {
 }
 
 export async function apiUpload(path, body) {
-  const response = await fetch(`${BASE}${path}`, {
+  const response = await fetch(apiUrl(path), {
     method: 'POST',
     credentials: 'include',
     body

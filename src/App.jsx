@@ -1,8 +1,10 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { LayoutDashboard, Database, Warehouse, ClipboardCheck, PackageCheck, QrCode, FileChartColumn, Settings, Menu, Search, Plus, RefreshCw, AlertCircle, CheckCircle2, Download, Boxes, LogOut } from 'lucide-react';
+import { LayoutDashboard, Database, Warehouse, ClipboardCheck, PackageCheck, QrCode, FileChartColumn, Settings, Menu, Search, Plus, RefreshCw, AlertCircle, Download, Boxes, LogOut } from 'lucide-react';
 import { api, apiUpload } from './api';
 import { ChangePasswordScreen, LoginScreen } from './AuthScreens';
 import UserManagement from './UserManagement';
+import MasterData from './MasterData';
+import WarehouseStockList from './WarehouseStockList';
 
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
@@ -73,7 +75,7 @@ function App() {
   }, [currentUser?.id, currentUser?.permissions, currentUser?.role, section]);
 
   async function uploadFile(path, file) { const fd=new FormData(); fd.append('file',file); return apiUpload(path,fd); }
-  async function openAudit(a) { try { const [l,s]=await Promise.all([api(`/api/audits/${a.id}/lines`),api(`/api/audits/${a.id}/summary`)]);setSelectedAudit({...a,closed_at:a.closed_at||s.closed_at});setAuditLines(l);setAuditSummary(s);return true;}catch(e){setError(e.message);return false} }
+  async function openAudit(a) { try { const [l,s]=await Promise.all([api(`/api/audits/${a.id}/lines`),api(`/api/audits/${a.id}/summary`)]);setSelectedAudit({...a,closed_at:a.closed_at||s.closed_at});setAuditLines(l);setAuditSummary(s);return l;}catch(e){setError(e.message);return false} }
   async function countLine(line,qty,reason,notes,condition='NORMAL',location_code='',aisle='',shelf='',count_confirmed=false,lot='') { const physicalQty=Number(qty);if(qty===''||qty==null||!Number.isFinite(physicalQty)||physicalQty<0){setError('Ingresa un conteo físico válido.');return false;}const difference=physicalQty-Number(line.system_qty);const automaticReason=difference<0?'FALTANTE':difference>0?'SOBRANTE':'';try{await api(`/api/audit-lines/${line.id}`,{method:'PUT',body:JSON.stringify({physical_qty:physicalQty,reason:reason||automaticReason,notes,condition,location_code,lot,aisle:'',shelf:'',count_confirmed})});setError(count_confirmed?'Conformidad guardada.':'Conteo guardado.');await openAudit(selectedAudit);return true;}catch(e){setError(e.message);return false} }
   async function submit(path, body, reset) {
     setError('');
@@ -119,7 +121,7 @@ function App() {
         {error && <div className="alert"><AlertCircle size={18}/>{error}</div>}
         {section==='Dashboard 360°' && hasAccess('dashboard') && <Dashboard warehouses={warehouses} audits={audits} loading={loading} setError={setError}/>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
-        {section==='Data maestras' && hasAccess('master_data') && <ProductMaster products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
+        {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
         {section==='Recepciones' && <section className="panel module-compact"><PanelTitle title="Recepciones" subtitle="Registro de ingreso de mercancía"/><div className="module-status"><PackageCheck size={28}/><div><b>Registro de recepciones pendiente de integración</b><small>Este módulo aún no registra operaciones en la base de datos.</small></div></div></section>}
@@ -130,142 +132,6 @@ function App() {
     </main>
   </div>;
 }
-
-function ProductMaster({products,warehouses,refresh,uploadFile,setError}) {
-  const empty={code:'',description:'',brand:'',model:'',serial:'',family:'',category:'',unit:'UND',unit_cost:0,currency:'PEN',alternate_code:'',observations:''};
-  const [form,setForm]=useState(empty),[editing,setEditing]=useState(null),[showForm,setShowForm]=useState(false),[query,setQuery]=useState(''),[showInactive,setShowInactive]=useState(false),[saving,setSaving]=useState(false);
-  const [allProducts,setAllProducts]=useState(products);
-  useEffect(()=>setAllProducts(products),[products]);
-  useEffect(()=>{if(showInactive)api('/api/products?include_inactive=true').then(setAllProducts).catch(e=>setError(e.message));else setAllProducts(products)},[showInactive,products]);
-  const filtered=allProducts.filter(p=>(showInactive||p.active!==0)&&(!query||[p.code,p.description,p.brand,p.model,p.family,p.category,p.alternate_code].some(v=>String(v||'').toLowerCase().includes(query.toLowerCase()))));
-  const startEdit=p=>{setEditing(p.id);setForm({...empty,...p});setShowForm(true);};
-  const startNew=()=>{setEditing(null);setForm(empty);setShowForm(true)};
-  const cancel=()=>{setEditing(null);setForm(empty);setShowForm(false)};
-  async function save(e){e.preventDefault();setSaving(true);setError('');try{await api(editing?`/api/products/${editing}`:'/api/products',{method:editing?'PUT':'POST',body:JSON.stringify(form)});cancel();await refresh();}catch(err){setError(err.message)}finally{setSaving(false)}}
-  async function toggle(p){try{await api(`/api/products/${p.id}/status?active=${p.active===0?1:0}`,{method:'PATCH'});await refresh()}catch(e){setError(e.message)}}
-  function downloadCSV(rows,name){const csv=rows.map(r=>r.map(v=>`"${String(v??'').replaceAll('"','""')}"`).join(',')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
-  function exportCSV(){const cols=['Código','Descripción','Marca','Modelo','Serie','Familia','Categoría','Unidad','Costo unitario','Moneda','Código alternativo','Activo','Observaciones'];const keys=['code','description','brand','model','serial','family','category','unit','unit_cost','currency','alternate_code','active','observations'];downloadCSV([cols,...filtered.map(p=>keys.map(k=>p[k]??''))],'Maestro_Productos_ISAMISA.csv')}
-  async function exportXLSX(){try{const XLSX=await import('xlsx');const cols=['Código','Descripción','Marca','Modelo','Serie','Familia','Categoría','Unidad','Costo unitario','Moneda','Código alternativo','Activo','Observaciones'];const keys=['code','description','brand','model','serial','family','category','unit','unit_cost','currency','alternate_code','active','observations'];const ws=XLSX.utils.aoa_to_sheet([cols,...filtered.map(p=>keys.map(k=>p[k]??''))]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Productos');XLSX.writeFile(wb,'Maestro_Productos_ISAMISA.xlsx')}catch(error){setError(`No se pudo exportar el archivo Excel: ${error.message}`)}}
-  function templateCSV(){downloadCSV([['Código','Descripción','Marca','Modelo','Serie','Familia','Categoría','Unidad','Costo unitario','Moneda','Código alternativo','Observaciones']],'Plantilla_Maestro_Productos.csv')}
-  async function templateXLSX(){try{const XLSX=await import('xlsx');const ws=XLSX.utils.aoa_to_sheet([['Código','Descripción','Marca','Modelo','Serie','Familia','Categoría','Unidad','Costo unitario','Moneda','Código alternativo','Observaciones']]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Productos');XLSX.writeFile(wb,'Plantilla_Maestro_Productos.xlsx')}catch(error){setError(`No se pudo descargar la plantilla Excel: ${error.message}`)}}
-  const set=(k,v)=>setForm(prev=>({...prev,[k]:v}));
-  const [stockSubs,setStockSubs]=useState([]);useEffect(()=>{api('/api/subwarehouses').then(setStockSubs).catch(e=>setError(e.message))},[warehouses]);
-  const [stockWarehouse,setStockWarehouse]=useState(''),[stockHistory,setStockHistory]=useState([]),[stockDetail,setStockDetail]=useState(null),[stockDetailLines,setStockDetailLines]=useState([]),[stockDetailLoading,setStockDetailLoading]=useState(false);
-  const [currentStock,setCurrentStock]=useState(null),[stockBaseVisible,setStockBaseVisible]=useState(false),[stockBaseLoading,setStockBaseLoading]=useState(false),[stockSuccess,setStockSuccess]=useState('');
-  const [masterTab,setMasterTab]=useState('catalogo');
-  async function openStockDetail(h){setStockDetail(h);setStockDetailLoading(true);try{setStockDetailLines(await api(`/api/stock-imports/${h.id}/lines`))}catch(err){setError(err.message);setStockDetailLines([])}finally{setStockDetailLoading(false)}}
-  useEffect(()=>{api('/api/stock-imports').then(setStockHistory).catch(e=>setError(e.message))},[]);
-  useEffect(()=>{
-    if(!stockWarehouse){setCurrentStock(null);setStockBaseLoading(false);return}
-    let active=true;
-    const [kind,id]=stockWarehouse.split(':');
-    const sub=kind==='s'?stockSubs.find(x=>String(x.id)===id):null;
-    const params=new URLSearchParams({warehouse_id:String(sub?sub.warehouse_id:id)});
-    if(sub)params.set('subwarehouse_id',id);
-    setStockBaseLoading(true);
-    api(`/api/stock-imports/current?${params.toString()}`).then(data=>{
-      if(active)setCurrentStock(data.exists?data:null);
-    }).catch(err=>{
-      if(active){setCurrentStock(null);setError(err.message)}
-    }).finally(()=>{if(active)setStockBaseLoading(false)});
-    return()=>{active=false};
-  },[stockWarehouse,stockSubs,stockHistory]);
-  async function downloadCurrentStock(){
-    if(!currentStock?.lines?.length)return;
-    try{
-      const XLSX=await import('xlsx');
-      const rows=[['CODIGO','FAMILIA','DESCRIPCIÓN','U.M','CANTIDAD','MONEDA','COSTO','UBICACION','LOTE'],
-        ...currentStock.lines.map(line=>[line.code,line.family,line.description,line.unit,line.quantity,line.currency,line.unit_cost,line.location||'',line.lot||''])];
-      const sheet=XLSX.utils.aoa_to_sheet(rows),book=XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(book,sheet,'Stock');
-      const location=(currentStock.warehouse_label||'ubicacion').replace(/[^\w-]+/g,'_');
-      XLSX.writeFile(book,`DM_Stock_${location}.xlsx`);
-    }catch(error){setError(`No se pudo exportar la base de stock: ${error.message}`)}
-  }
-  async function downloadStockTemplate(){
-    try{
-      const XLSX=await import('xlsx');
-      const sheet=XLSX.utils.aoa_to_sheet([['CODIGO','FAMILIA','DESCRIPCIÓN','U.M','CANTIDAD','MONEDA','COSTO','UBICACION','LOTE']]);
-      const book=XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(book,sheet,'Stock');
-      XLSX.writeFile(book,'Plantilla_DM_Stock.xlsx');
-    }catch(error){setError(`No se pudo descargar la plantilla de stock: ${error.message}`)}
-  }
-  async function loadStock(e){const file=e.target.files?.[0];if(!file||!stockWarehouse)return;setStockSuccess('');try{const fd=new FormData();fd.append('file',file);const [kind,id]=stockWarehouse.split(':');const parentId=kind==='s'?stockSubs.find(x=>String(x.id)===id)?.warehouse_id:id;const params=new URLSearchParams({warehouse_id:String(parentId),import_name:file.name});if(kind==='s')params.set('subwarehouse_id',id);const data=await apiUpload(`/api/stock-imports?${params.toString()}`,fd);if(!data.import_id||!data.added)throw new Error('La base no se registró: no se importaron líneas válidas.');setStockHistory(await api('/api/stock-imports'));await refresh();setStockSuccess(`Carga Exitosa: ${data.added} líneas registradas para ${data.warehouse}.`)}catch(err){setStockSuccess('');setError(err.message)}finally{e.target.value=''}}
-  const activeCount=allProducts.filter(p=>p.active!==0).length;
-  const inactiveCount=allProducts.filter(p=>p.active===0).length;
-  return <section className="panel product-master">
-    <div className="master-header">
-      <PanelTitle title="Data maestras" subtitle="Catálogo, productos y cargas de stock"/>
-      <div className="master-tabs" role="tablist" aria-label="Secciones de data maestras">
-        <button className={masterTab==='catalogo'?'active':''} onClick={()=>setMasterTab('catalogo')}>Catálogo</button>
-        <button className={masterTab==='carga'?'active':''} onClick={()=>setMasterTab('carga')}>Cargar stock</button>
-        <button className={masterTab==='historial'?'active':''} onClick={()=>setMasterTab('historial')}>Historial</button>
-      </div>
-    </div>
-    {masterTab==='catalogo'&&<>
-    <div className="master-kpis">
-      <div><span>Productos activos</span><strong>{activeCount}</strong></div>
-      <div><span>Inactivos</span><strong>{inactiveCount}</strong></div>
-      <div><span>Cargas registradas</span><strong>{stockHistory.length}</strong></div>
-    </div>
-    <div className="product-master-toolbar">
-      <div className="product-search"><Search size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar por código o descripción"/></div>
-      <label className="inactive-toggle"><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/> Inactivos</label>
-      <button className="tool-button" onClick={exportXLSX} title="Exportar Excel"><Download size={16}/> Excel</button>
-      <button className="tool-button" onClick={exportCSV} title="Exportar CSV"><Download size={16}/> CSV</button>
-      <button className="tool-button" onClick={templateXLSX} title="Descargar plantilla Excel">Plantilla</button>
-      <button className="primary" onClick={startNew}><Plus size={17}/> Nuevo producto</button>
-    </div>
-    {showForm&&<div className="stock-detail-overlay"><form className="form-grid product-form stock-detail-modal" onSubmit={save}><div className="product-list-heading"><h3 className="form-heading">{editing?'Editar producto':'Registro de producto'}</h3><button type="button" className="secondary" onClick={cancel}>Cerrar</button></div>
-      <Field label="Código *" value={form.code} onChange={v=>set('code',v)} placeholder="Código único"/><Field label="Descripción *" value={form.description} onChange={v=>set('description',v)} placeholder="Descripción del producto"/>
-      <Field label="Marca" value={form.brand} onChange={v=>set('brand',v)} placeholder="Marca"/><Field label="Modelo" value={form.model} onChange={v=>set('model',v)} placeholder="Modelo"/><Field label="Serie" value={form.serial} onChange={v=>set('serial',v)} placeholder="Serie o referencia"/>
-      <Field label="Familia" value={form.family} onChange={v=>set('family',v)} placeholder="Familia"/><Field label="Categoría" value={form.category} onChange={v=>set('category',v)} placeholder="Categoría"/><Field label="Unidad de medida" value={form.unit} onChange={v=>set('unit',v)} placeholder="UND"/>
-      <Field label="Costo unitario" type="number" value={form.unit_cost} onChange={v=>set('unit_cost',Number(v))} placeholder="0.00"/><label className="field"><span>Moneda</span><select value={form.currency} onChange={e=>set('currency',e.target.value)}><option value="PEN">PEN · Soles</option><option value="USD">USD · Dólares</option><option value="EUR">EUR · Euros</option></select></label><Field label="Código alternativo" value={form.alternate_code} onChange={v=>set('alternate_code',v)} placeholder="SKU / referencia"/>
-      <label className="field field-wide"><span>Observaciones</span><textarea rows="2" value={form.observations||''} onChange={e=>set('observations',e.target.value)} placeholder="Información adicional"/></label><div className="form-actions"><button className="primary" disabled={saving}>{saving?'Guardando...':editing?'Actualizar producto':'Registrar producto'}</button>{editing&&<button type="button" className="secondary" onClick={cancel}>Cancelar edición</button>}</div>
-    </form></div>}
-    <div className="catalog-section">
-      <div className="catalog-heading">
-        <div><h3>Catálogo</h3><span>{filtered.length} registros</span></div>
-        <label className="compact-import">
-          <input type="file" accept=".xlsx" onChange={async e=>{const f=e.target.files?.[0];if(f)try{const r=await uploadFile('/api/products/import',f);setError(`Importación completada: ${r.added} nuevos, ${r.updated} actualizados${r.errors?.length?`; ${r.errors.length} errores`:''}.`);await refresh()}catch(err){setError(err.message)}e.target.value=''}}/>
-          <span>Importar Excel</span>
-        </label>
-      </div>
-      <div className="table-wrap catalog-table"><table><thead><tr><th>Producto</th><th>Clasificación</th><th>Unidad</th><th>Costo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{filtered.length?filtered.map(p=><tr key={p.id}>
-        <td><div className="product-cell"><span className="product-avatar">{String(p.code).slice(0,2).toUpperCase()}</span><div><b>{p.code}</b><small>{p.description}</small></div></div></td>
-        <td><div className="product-classification"><b>{p.family||'Sin familia'}</b><small>{p.category||'Sin categoría'} · {p.brand||'Sin marca'} {p.model?`· ${p.model}`:''}</small></div></td>
-        <td>{p.unit}</td><td><b>{p.currency||'PEN'} {Number(p.unit_cost||0).toFixed(2)}</b></td>
-        <td><span className={`product-status ${p.active===0?'inactive':'active'}`}>{p.active===0?'Inactivo':'Activo'}</span></td>
-        <td><div className="row-actions"><button className="secondary" onClick={()=>startEdit(p)}>Editar</button><button className="secondary" onClick={()=>toggle(p)}>{p.active===0?'Activar':'Inactivar'}</button></div></td>
-      </tr>):<tr><td colSpan="6" className="muted">No hay productos para mostrar</td></tr>}</tbody></table></div>
-    </div>
-    </>}
-    {masterTab==='carga'&&<section className="stock-load-workspace">
-      <div className="stock-load-heading"><div><h3>Cargar stock</h3><p>Administra una base vigente por almacén o subalmacén.</p></div></div>
-      <div className="stock-load-grid">
-        <label className="field"><span>Ubicación</span><select required value={stockWarehouse} onChange={e=>{setStockWarehouse(e.target.value);setStockBaseVisible(false);setStockSuccess('')}}><option value="">Seleccionar almacén</option>{warehouses.filter(w=>w.active).map(w=><optgroup key={w.id} label={`${w.code} · ${w.name}`}><option value={`w:${w.id}`}>{w.name} · Principal</option>{stockSubs.filter(x=>x.warehouse_id===w.id&&x.active).map(x=><option key={x.id} value={`s:${x.id}`}>{x.name}</option>)}</optgroup>)}</select></label>
-        <label className={`stock-file-drop ${!stockWarehouse?'disabled':''}`}><input type="file" accept=".xlsx" disabled={!stockWarehouse} onChange={loadStock}/><strong>Seleccionar archivo</strong><span>Excel (.xlsx)</span></label>
-      </div>
-      <div className="stock-import-guide"><p>Usa estas columnas en la primera fila: <b>CODIGO · FAMILIA · DESCRIPCIÓN · U.M · CANTIDAD · MONEDA · COSTO · UBICACION · LOTE</b>. Ubicación y lote son opcionales.</p></div>
-      {stockSuccess&&<div className="stock-load-success" role="status"><CheckCircle2 size={17}/><span>{stockSuccess}</span></div>}
-      <button className="secondary" onClick={downloadStockTemplate}>Descargar plantilla Excel</button>
-      {stockWarehouse&&<div className="stock-current-base">
-        <div><strong>Base de esta ubicación</strong><span>{stockBaseLoading?'Consultando...':currentStock?`Versión ${currentStock.version} · ${currentStock.lines_count} líneas · ${new Date(currentStock.imported_at).toLocaleString()}`:'Aún no hay una base cargada.'}</span></div>
-        <div className="stock-current-actions">
-          <button className="secondary" disabled={!currentStock||stockBaseLoading} onClick={()=>{if(stockBaseVisible){setStockBaseVisible(false);setStockDetail(null)}else{setStockBaseVisible(true);openStockDetail({...currentStock,is_current:true})}}}>{stockBaseVisible?'Ocultar base':'Ver base actual'}</button>
-          <button className="tool-button" disabled={!currentStock||stockBaseLoading} onClick={downloadCurrentStock}><Download size={16}/> Descargar Excel</button>
-        </div>
-      </div>}
-    </section>}
-    {masterTab==='historial'&&<section className="stock-history-workspace">
-      <div className="stock-load-heading"><div><h3>Historial de cargas</h3><p>{stockHistory.length} cargas registradas</p></div></div>
-      <div className="table-wrap catalog-table"><table><thead><tr><th>Versión</th><th>Fecha</th><th>Ubicación</th><th>Archivo</th><th>Productos</th><th>Líneas</th><th></th></tr></thead><tbody>{stockHistory.length?stockHistory.map(h=><tr key={h.id}><td>v{h.version}</td><td>{new Date(h.imported_at).toLocaleString()}</td><td>{h.warehouse_label||h.warehouse_name}</td><td><b>{h.import_name}</b></td><td>{h.products}</td><td>{h.lines}</td><td><button className="secondary" onClick={()=>openStockDetail(h)}>Ver detalle</button></td></tr>):<tr><td colSpan="7" className="muted">No hay cargas registradas</td></tr>}</tbody></table></div>
-    </section>}
-    {stockDetail&&<div className="stock-detail-overlay"><section className="panel stock-detail-modal"><div className="product-list-heading"><h3>{stockDetail.is_current?'Base actual':'Detalle de carga'} · {stockDetail.import_name}</h3><button className="secondary" onClick={()=>{setStockDetail(null);setStockBaseVisible(false)}}>Cerrar</button></div><p><b>Destino:</b> {stockDetail.warehouse_label||stockDetail.warehouse_name}</p><div className="valuation-kpis"><div className="value-card"><span>Versión</span><strong>v{stockDetail.version||'—'}</strong></div><div className="value-card"><span>Productos</span><strong>{stockDetail.products}</strong></div><div className="value-card"><span>Líneas</span><strong>{stockDetail.lines_count||stockDetail.lines}</strong></div>{Object.entries(stockDetailLines.reduce((acc,l)=>{const c=l.currency||'PEN';acc[c]=(acc[c]||0)+Number(l.total||0);return acc},{})).map(([c,v])=><div className="value-card" key={c}><span>Valorización · {c}</span><strong>{v.toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>)}</div><div className="table-wrap stock-detail-table"><table><thead><tr><th>Código</th><th>Familia</th><th>Descripción</th><th>U.M</th><th>Cantidad</th><th>Ubicación</th><th>Lote</th><th>Moneda</th><th>Costo</th><th>Total</th></tr></thead><tbody>{stockDetailLoading?<tr><td colSpan="10">Cargando...</td></tr>:stockDetailLines.map((l,i)=><tr key={i}><td><b>{l.code}</b></td><td>{l.family}</td><td>{l.description}</td><td>{l.unit}</td><td>{Number(l.quantity).toLocaleString('es-PE')}</td><td>{l.location||'—'}</td><td>{l.lot||'—'}</td><td>{l.currency}</td><td>{Number(l.unit_cost||0).toLocaleString('es-PE',{minimumFractionDigits:2})}</td><td>{Number(l.total||0).toLocaleString('es-PE',{minimumFractionDigits:2})}</td></tr>)}</tbody></table></div></section></div>}
-  </section>;
-}
-
 
 function WarehouseModule({warehouses,refresh,setError}) {
   const [subs,setSubs]=useState([]),[query,setQuery]=useState(''),[viewList,setViewList]=useState(false),[showForm,setShowForm]=useState(false),[editing,setEditing]=useState(null),[editSub,setEditSub]=useState(null);
@@ -288,12 +154,14 @@ function WarehouseModule({warehouses,refresh,setError}) {
   async function exportDM(fmt='csv'){const rows=[['Código','Código principal','Nombre','Tipo','Estado','Fecha de creación','Última modificación']];warehouses.forEach(w=>{rows.push([w.code,'',w.name,'Principal',w.active?'Activo':'Inactivo','','']);subs.filter(x=>x.warehouse_id===w.id).forEach(x=>rows.push([x.code,w.code,x.name,'Subalmacén',x.active&&w.active?'Activo':'Inactivo','','']))});if(fmt==='xlsx'){try{const XLSX=await import('xlsx');const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'DM Almacenes');XLSX.writeFile(wb,'DM_Almacenes.xlsx')}catch(error){setError(`No se pudo exportar el maestro de almacenes: ${error.message}`)}}else{const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='DM_Almacenes.csv';a.click();URL.revokeObjectURL(url)}}
   async function statusCentral(w){try{await api(`/api/warehouses/${w.id}/status`,{method:'PATCH'});await refresh();await loadSubs()}catch(e){setError(e.message)}}
   async function statusSub(x){try{await api(`/api/subwarehouses/${x.id}/status`,{method:'PATCH'});await loadSubs()}catch(e){setError(e.message)}}
-  const q=query.trim().toLocaleLowerCase();const filtered=warehouses.filter(w=>!q||`${w.code||''} ${w.name||''} ${subs.filter(x=>x.warehouse_id===w.id).map(x=>`${x.code||''} ${x.name||''}`).join(' ')}`.toLocaleLowerCase().includes(q));
   const activeCentrals=warehouses.filter(w=>w.active).length, activeSubs=subs.filter(x=>x.active).length;
   return <section className='warehouse-module'><section className='panel'><div className='warehouse-searchbar'><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder='Buscar por código, nombre o palabra clave'/></div>
     <div className='valuation-kpis warehouse-kpis'><div className='value-card'><span>Almacenes principales</span><strong>{warehouses.length}</strong></div><div className='value-card'><span>Principales activos</span><strong>{activeCentrals}</strong></div><div className='value-card'><span>Subalmacenes</span><strong>{subs.length}</strong></div><div className='value-card'><span>Subalmacenes activos</span><strong>{activeSubs}</strong></div></div>
     <div className='warehouse-actions'><button className='primary' onClick={openNew}><Plus size={17}/> Registrar almacén</button><button className='secondary' onClick={()=>setViewList(true)}><Boxes size={17}/> Ver lista de almacenes</button><button className='secondary' onClick={()=>exportDM('xlsx')}><Download size={17}/> Descargar DM Excel</button><button className='secondary' onClick={()=>exportDM('csv')}><Download size={17}/> Descargar DM CSV</button></div></section>
-    {viewList&&<div className='warehouse-modal-backdrop' onClick={e=>{if(e.target===e.currentTarget)setViewList(false)}}><section className='warehouse-modal warehouse-list-modal compact-warehouse-list'><div className='warehouse-modal-header'><h2>Lista de almacenes</h2><button className='icon-button' type='button' onClick={()=>setViewList(false)}>×</button></div><div className='warehouse-searchbar'><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder='Buscar código o nombre'/></div>{filtered.map(w=><section className='warehouse-central-card compact-central-card' key={w.id}><div className='warehouse-central-heading'><div><span className='warehouse-code'>{w.code}</span><h3>{w.name}</h3></div><div className='warehouse-row-actions'><span className={`product-status ${w.active?'active':'inactive'}`}>{w.active?'Activo':'Inactivo'}</span><button className='secondary compact-btn' onClick={()=>openEditCentral(w)}>Editar</button><button className='secondary compact-btn' onClick={()=>statusCentral(w)}>{w.active?'Desactivar':'Activar'}</button></div></div><div className='table-wrap'><table><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th>Gestión</th></tr></thead><tbody><tr className='central-row'><td><b>{w.code}</b></td><td>{w.name}</td><td><span className={`product-status ${w.active?'active':'inactive'}`}>{w.active?'Activo':'Inactivo'}</span></td><td><button className='secondary compact-btn' onClick={()=>openEditCentral(w)}>Editar</button></td></tr>{subs.filter(x=>x.warehouse_id===w.id&&(!q||`${x.code||''} ${x.name||''}`.toLocaleLowerCase().includes(q)||`${w.code||''} ${w.name||''}`.toLocaleLowerCase().includes(q))).map(x=><tr key={x.id}><td><b>{x.code}</b></td><td>{x.name}</td><td><span className={`product-status ${x.active&&w.active?'active':'inactive'}`}>{x.active&&w.active?'Activo':'Inactivo'}</span></td><td><button className='secondary compact-btn' disabled={!w.active} onClick={()=>statusSub(x)}>{x.active?'Desactivar':'Activar'}</button><button className='secondary compact-btn' onClick={()=>openEditSub(x)}>Editar</button></td></tr>)}</tbody></table></div></section>)}{!filtered.length&&<div className='muted'>Sin almacenes registrados.</div>}</section></div>}
+    {viewList && <WarehouseStockList warehouses={warehouses} subs={subs} query={query} setQuery={setQuery}
+      onClose={() => setViewList(false)}
+      onEdit={(sub, warehouse) => sub ? openEditSub(sub) : openEditCentral(warehouse)}
+      onStatus={(sub, warehouse) => sub ? statusSub(sub) : statusCentral(warehouse)}/>}
     {showForm && <div className="warehouse-modal-backdrop" onClick={e=>{if(e.target===e.currentTarget)reset()}}>
       <section className="warehouse-modal compact-warehouse-form">
         <div className="warehouse-modal-header"><h2>{editSub?'Editar subalmacén':editing?'Editar almacén principal':'Registrar almacén'}</h2><button className="icon-button" type="button" onClick={reset}>×</button></div>

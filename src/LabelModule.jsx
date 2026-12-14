@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, MapPin, Package, Plus, Printer, QrCode, RefreshCw, Search, Trash2 } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
+import { getBarcodePayload, getQrPayload } from './inventoryLabels';
 import { api } from './api';
 
 const labelTypes = [
@@ -28,22 +29,6 @@ const labelProfiles = {
 
 function normalizeText(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-}
-
-function getQrPayload(product, location) {
-  return JSON.stringify({
-    type: 'inventory-product',
-    code: product.code,
-    description: product.description || '',
-    unit: product.unit || '',
-    location: { code: location.code, name: location.label }
-  });
-}
-
-function getBarcodePayload(product, location) {
-  return [product.code, product.unit || '', location.code || ''].map(value =>
-    String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '')
-  ).join('|');
 }
 
 function Barcode({ value, height, onError }) {

@@ -1,7 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Camera, Check, ClipboardList, Download, Search, ScanLine } from 'lucide-react';
-import { api, apiUpload } from './api';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ArrowLeft, Camera, Check, ClipboardList, Download, Plus, Search, ScanLine } from 'lucide-react';
+import { api, apiUpload, apiUrl } from './api';
 import { warehouseAuditCriteria } from './auditCriteria';
+import AuditHistory from './AuditHistory';
+import { createAuditPdf, isClosedAudit, reconciliationReasonLabel } from './auditReport';
+import { downloadAuditReconciliation } from './auditExcel';
+import InventoryScanner from './InventoryScanner';
+import AuditProductForm from './AuditProductForm';
+import AuditEvidenceForm from './AuditEvidenceForm';
+import ProductPhotoGallery from './ProductPhotoGallery';
+import ProductPhotoPreview from './ProductPhotoPreview';
+import { notifyProductPhotos, useProductPhotos } from './productPhotos';
+import { matchInventoryLabel } from './inventoryLabels';
 
 const AUDIT_LINES_PER_PAGE = 100;
 const workflowSteps = ['Toma de inventario', 'Evaluación de almacenes', 'Conciliación', 'Cierre'];
@@ -45,41 +55,31 @@ function currency(value, code) {
   return `${code} ${Number(value || 0).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
 }
 
-function reportValue(value) {
-  return value == null || value === '' ? '-' : String(value);
-}
-
-function reportQuantity(value) {
-  return value == null ? '-' : Number(value).toLocaleString('es-PE', {maximumFractionDigits:4});
-}
-
-async function loadAuditLogo() {
-  const response = await fetch('/grupo-isamisa-logo.png');
-  if (!response.ok) throw new Error('No se pudo cargar el logo para el informe.');
-  const blob = await response.blob();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('No se pudo leer el logo para el informe.'));
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(blob);
-  });
-}
-
-function reconciliationReasonLabel(reason) {
-  if (!reason) return 'Sin clasificación';
-  if (reason.startsWith('OTROS:')) return `Otros: ${reason.slice(6).trim()}`;
-  return ({
-    FALTANTE: 'Faltante de stock',
-    SOBRANTE: 'Excedente de stock',
-    'CRUCE DE STOCK': 'Cruce de stock',
-    'FALLA DE FABRICA': 'Falla de fábrica'
-  })[reason] || reason;
+function isCountedQuantity(value) {
+  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
 }
 
 function varianceStatus(physicalQty, systemQty) {
-  if (physicalQty === '' || physicalQty == null || !Number.isFinite(Number(physicalQty))) return 'Pendiente';
+  if (!isCountedQuantity(physicalQty)) return 'Pendiente';
   const difference = Number(physicalQty) - Number(systemQty);
   return difference < 0 ? 'Faltante' : difference > 0 ? 'Excedente' : 'Conforme';
+}
+
+function countSummary(lines, drafts) {
+  const result = { counted: 0, pending: 0, exact: 0, shortage: 0, surplus: 0, failed: 0 };
+  for (const line of lines) {
+    const draft = drafts.get(line.id);
+    const variance = varianceStatus(draft?.physical_qty ?? line.physical_qty, line.system_qty);
+    if (variance === 'Pendiente') continue;
+    result.counted += 1;
+    if (variance === 'Conforme') result.exact += 1;
+    if (variance === 'Faltante') result.shortage += 1;
+    if (variance === 'Excedente') result.surplus += 1;
+    const condition = draft?.condition ?? line.condition;
+    const reason = (draft?.reason ?? line.reason ?? '').trim().toUpperCase();
+    if (condition === 'FALLADO' || ['FALLA DE FABRICA', 'FALLA DE FÁBRICA'].includes(reason)) result.failed += 1;
+  }
+  return { ...result, pending: lines.length - result.counted, eri: result.counted ? result.exact / result.counted * 100 : 0 };
 }
 
 export default function AuditOperations({
@@ -94,24 +94,56 @@ export default function AuditOperations({
   const [linePage, setLinePage] = useState(1);
   const [openingAuditId, setOpeningAuditId] = useState(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [evidenceLine, setEvidenceLine] = useState(null);
+  const [evidenceNotice, setEvidenceNotice] = useState('');
+  const [gallery, setGallery] = useState(null);
   const [selectedLine, setSelectedLine] = useState(null);
+  const [scanTarget, setScanTarget] = useState(null);
+  const { photos: referencePhotos } = useProductPhotos(scanTarget?.productId);
+  const referencePhoto = referencePhotos?.[0];
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [addingProduct, setAddingProduct] = useState('');
   const [adding, setAdding] = useState(false);
   const [completingCount, setCompletingCount] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [editingReconciliationLine, setEditingReconciliationLine] = useState(null);
-  const [inventariadoData, setInventariadoData] = useState(null);
   const [events, setEvents] = useState([]);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [evaluationScores, setEvaluationScores] = useState(initialScores);
   const [evaluationNotes, setEvaluationNotes] = useState('');
-  const countDraftsRef = useRef(new Map());
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
+  const [countDrafts, setCountDrafts] = useState(() => new Map());
 
   const activeEvaluation = evaluations.find(item => Number(item.audit_id) === Number(selectedAudit?.id));
   const currentStep = selectedAudit ? stepForStatus(selectedAudit.status) : 0;
+  const liveCount = useMemo(() => countSummary(auditLines, countDrafts), [auditLines, countDrafts]);
+
+  function updateCountDraft(line, patch) {
+    setCountDrafts(current => {
+      const previous = current.get(line.id) || {
+        physical_qty:line.physical_qty ?? '', reason:line.reason || '', condition:line.condition || 'NORMAL',
+        notes:line.notes || '', location_code:line.location_code || '', lot:line.lot || '',
+        count_confirmed:Boolean(line.count_confirmed)
+      };
+      return new Map(current).set(line.id, { ...previous, ...patch });
+    });
+  }
   const productById = useMemo(() => new Map(products.map(product => [product.id, product])), [products]);
+  const focusCountLine = useCallback((line, lines) => {
+    const index = lines.findIndex(candidate => candidate.id === line.id);
+    if (index === -1) return;
+    setLineSearch('');
+    setLinePage(Math.floor(index / AUDIT_LINES_PER_PAGE) + 1);
+    setSelectedLine(line.id);
+    setScanTarget({ id: line.id, productId: line.product_id, code: line.snapshot_code, description: line.snapshot_description });
+  }, []);
+  const selectScannedProduct = useCallback(value => {
+    const { line, error } = matchInventoryLabel(value, auditLines, productById);
+    if (error) return error;
+    focusCountLine(line, auditLines);
+    setCameraOpen(false);
+    return '';
+  }, [auditLines, productById, focusCountLine]);
   const selectedSubwarehouses = auditSubwarehouses.filter(item =>
     Number(item.warehouse_id) === Number(auditForm.warehouse_id) && item.active
   );
@@ -148,11 +180,30 @@ export default function AuditOperations({
   }, [addingProduct, alreadyAdded, products]);
 
   useEffect(() => {
-    countDraftsRef.current.clear();
+    setCountDrafts(new Map());
     setLineSearch('');
     setLinePage(1);
+    setScanTarget(null);
+    setSelectedLine(null);
+    setCameraOpen(false);
+    setRegisterOpen(false);
+    setEvidenceLine(null);
+    setEvidenceNotice('');
+    setGallery(null);
     setEditingReconciliationLine(null);
   }, [selectedAudit?.id]);
+
+  useEffect(() => {
+    if (!scanTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const quantity = document.getElementById(`physical-${scanTarget.id}`);
+      const field = quantity?.disabled ? document.getElementById(`confirm-${scanTarget.id}`) : quantity;
+      field?.scrollIntoView({ block: 'nearest', inline: 'center' });
+      field?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scanTarget]);
+
 
   useEffect(() => {
     if (!activeEvaluation) {
@@ -179,94 +230,6 @@ export default function AuditOperations({
       .catch(error => setError(error.message));
     return () => { active = false; };
   }, [tab, selectedAudit?.id, selectedAudit?.status, auditSummary?.counted, auditSummary?.lines, historyVersion, setError]);
-
-  useEffect(() => {
-    if (tab !== 'inventariado') return undefined;
-    let active = true;
-    api('/api/audits/dashboard')
-      .then(data => { if (active) setInventariadoData(data); })
-      .catch(error => setError(error.message));
-    return () => { active = false; };
-  }, [tab, setError]);
-
-  useEffect(() => {
-    if (!cameraOpen || tab !== 'flujo' || selectedAudit?.status !== 'EN_PROCESO') return undefined;
-    let active = true;
-    let timer;
-    const stop = () => {
-      active = false;
-      clearTimeout(timer);
-      streamRef.current?.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    };
-    async function startScanner() {
-      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-        setError('La cámara requiere HTTPS o localhost y permiso del navegador.');
-        setCameraOpen(false);
-        return;
-      }
-      const Detector = window.BarcodeDetector;
-      if (!Detector) {
-        setError('Este navegador no ofrece lector QR/código de barras. Usa la búsqueda manual.');
-        setCameraOpen(false);
-        return;
-      }
-      try {
-        const formats = await Detector.getSupportedFormats();
-        const supported = formats.filter(format =>
-          ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf'].includes(format));
-        if (!supported.length) throw new Error('El navegador no reporta formatos de códigos compatibles.');
-        const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-        if (!active) {
-          stream.getTracks().forEach(track => track.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (!videoRef.current) return;
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-        const detector = new Detector({formats:supported});
-        const scan = async () => {
-          if (!active || !videoRef.current || videoRef.current.readyState < 2) {
-            if (active) timer = setTimeout(scan, 300);
-            return;
-          }
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes[0]?.rawValue) {
-              const value = codes[0].rawValue;
-              setLineSearch(value);
-              const exact = auditLines.find(line => {
-                const product = products.find(item => item.id === line.product_id);
-                return [line.snapshot_code, product?.alternate_code]
-                  .some(code => String(code || '').toLocaleLowerCase() === value.toLocaleLowerCase());
-              });
-              if (exact) {
-                setSelectedLine(exact.id);
-                setTimeout(() => document.getElementById(`physical-${exact.id}`)?.focus(), 0);
-                setError(`Producto ${value} localizado en la auditoría.`);
-              } else {
-                setError(`El código ${value} no pertenece a esta auditoría. Búscalo para revisarlo.`);
-              }
-              setCameraOpen(false);
-              return;
-            }
-          } catch (error) {
-            setError(`No se pudo leer el código: ${error.message}`);
-            setCameraOpen(false);
-            return;
-          }
-          if (active) timer = setTimeout(scan, 300);
-        };
-        scan();
-      } catch (error) {
-        setError(error.message || 'No se pudo iniciar la cámara. Revisa los permisos del navegador.');
-        setCameraOpen(false);
-      }
-    }
-    startScanner();
-    return stop;
-  }, [cameraOpen, tab, selectedAudit?.status, auditLines, products, setError]);
 
   const visibleAudits = audits.filter(audit => {
     const location = `${warehouses.find(item => item.id === audit.warehouse_id)?.name || ''} ${auditSubwarehouses.find(item => item.id === audit.subwarehouse_id)?.name || ''}`;
@@ -316,7 +279,7 @@ export default function AuditOperations({
     setCompletingCount(true);
     try {
       const lines = auditLines.flatMap(line => {
-        const draft = countDraftsRef.current.get(line.id);
+        const draft = countDrafts.get(line.id);
         const physicalValue = draft ? draft.physical_qty : line.physical_qty;
         if (physicalValue === '' || physicalValue == null) {
           if (draft && line.physical_qty != null) {
@@ -362,7 +325,7 @@ export default function AuditOperations({
       if (!result.complete) {
         await openAudit(selectedAudit);
         const firstPending = auditLines.find(line => {
-          const draft = countDraftsRef.current.get(line.id);
+          const draft = countDrafts.get(line.id);
           const physicalValue = draft?.physical_qty ?? line.physical_qty;
           return physicalValue === '' || physicalValue == null;
         });
@@ -402,27 +365,36 @@ export default function AuditOperations({
     }
   }
 
-  async function uploadLineEvidence(line, event) {
-    const file = event.target.files?.[0];
-    if (!file || !selectedAudit) return;
+  async function registerProduct(product) {
+    const line = await api(`/api/audits/${selectedAudit.id}/products`, {
+      method: 'POST', body: JSON.stringify(product)
+    });
+    const updatedLines = await openAudit(selectedAudit);
+    setRegisterOpen(false);
+    setHistoryVersion(version => version + 1);
+    if (updatedLines) {
+      focusCountLine(line, updatedLines);
+      await refresh();
+    } else {
+      setError(`El producto ${line.snapshot_code} se registró. Actualiza la toma para continuar con su conteo.`);
+    }
+  }
+
+  async function uploadLineEvidence(line, file, catalogPhoto, note) {
     const body = new FormData();
-    body.append('file', file);
+    if (file) body.append('file', file);
+    if (catalogPhoto) body.append('catalog_photo', catalogPhoto, 'catalogo.jpg');
+    body.append('observation', note);
     const params = new URLSearchParams({
       warehouse_id:String(selectedAudit.warehouse_id),
       audit_id:String(selectedAudit.id),
-      audit_line_id:String(line.id),
-      note:`Evidencia de conteo ${line.snapshot_code}`
+      audit_line_id:String(line.id)
     });
-    try {
-      await apiUpload(`/api/audit-evidence?${params}`, body);
-      setError('Evidencia vinculada al producto.');
-      await openAudit(selectedAudit);
-      setHistoryVersion(version=>version+1);
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      event.target.value = '';
-    }
+    await apiUpload(`/api/audit-evidence?${params}`, body);
+    if (catalogPhoto) notifyProductPhotos(line.product_id);
+    setEvidenceLine(null);
+    setEvidenceNotice(`${file && catalogPhoto ? 'Evidencia y foto de catálogo guardadas' : catalogPhoto ? 'Foto de catálogo guardada' : 'Evidencia guardada'} para ${line.snapshot_code}.`);
+    setHistoryVersion(version => version + 1);
   }
 
   async function saveEvaluation(event) {
@@ -522,284 +494,14 @@ export default function AuditOperations({
     }
   }
 
-  function exportResults() {
-    if (!selectedAudit) return;
-    const rows = [
-      ['Código','Descripción','Ubicación','Lote','Cantidad sistema','Cantidad física','Diferencia','Conforme','Moneda','Costo unitario','Valorizado sistema','Valorizado físico','Condición','Motivo','Observación'],
-      ...auditLines.map(line => [
-        line.snapshot_code, line.snapshot_description, line.location_code, line.lot,
-        line.system_qty, line.physical_qty ?? '', line.difference ?? '', line.count_confirmed ? 'Sí' : 'No',
-        line.snapshot_currency, line.snapshot_unit_cost ?? '',
-        line.snapshot_unit_cost == null ? '' : line.system_qty * line.snapshot_unit_cost,
-        line.snapshot_unit_cost == null || line.physical_qty == null ? '' : line.physical_qty * line.snapshot_unit_cost,
-        line.condition, line.reason, line.notes
-      ])
-    ];
-    const csv = rows.map(row => row.map(value => `"${String(value ?? '').replaceAll('"','""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff',csv], {type:'text/csv;charset=utf-8'}));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${selectedAudit.number}_resultados.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
   async function exportAuditPdf() {
-    if (!selectedAudit || !isClosed || generatingPdf) return;
+    if (!isClosedAudit(selectedAudit) || generatingPdf) return;
     setGeneratingPdf(true);
     try {
-      const [lines, summary, evaluationRows, findingsRows, plansRows, historyRows, evidenceRows, logo] =
-        await Promise.all([
-          api(`/api/audits/${selectedAudit.id}/lines`),
-          api(`/api/audits/${selectedAudit.id}/summary`),
-          api('/api/warehouse-evaluations'),
-          api('/api/audit-findings'),
-          api('/api/audit-action-plans'),
-          api(`/api/audits/${selectedAudit.id}/history`),
-          api('/api/audit-evidence'),
-          loadAuditLogo()
-        ]);
-      const [{jsPDF}, {default:autoTable}] = await Promise.all([
-        import('jspdf'),
-        import('jspdf-autotable')
-      ]);
-      const evaluation = evaluationRows.find(item => Number(item.audit_id) === Number(selectedAudit.id));
-      const linkedFindings = findingsRows.filter(item =>
-        Number(item.audit_id) === Number(selectedAudit.id) ||
-        (evaluation && Number(item.evaluation_id) === Number(evaluation.id))
-      );
-      const findingIds = new Set(linkedFindings.map(item => item.id));
-      const linkedPlans = plansRows.filter(item => findingIds.has(item.finding_id));
-      const lineIds = new Set(lines.map(line => line.id));
-      const linkedEvidence = evidenceRows.filter(item =>
-        Number(item.audit_id) === Number(selectedAudit.id) ||
-        (item.audit_line_id != null && lineIds.has(Number(item.audit_line_id))) ||
-        (item.finding_id != null && findingIds.has(item.finding_id))
-      );
-      const warehouse = warehouses.find(item => Number(item.id) === Number(selectedAudit.warehouse_id));
-      const subwarehouse = auditSubwarehouses.find(item =>
-        Number(item.id) === Number(selectedAudit.subwarehouse_id)
-      );
-      const countedLines = lines.filter(line => line.physical_qty != null);
-      const shortageLines = countedLines.filter(line => Number(line.physical_qty) < Number(line.system_qty));
-      const surplusLines = countedLines.filter(line => Number(line.physical_qty) > Number(line.system_qty));
-      const failedLines = countedLines.filter(line =>
-        line.condition === 'FALLADO' ||
-        ['FALLA DE FABRICA', 'FALLA DE FÁBRICA'].includes(String(line.reason || '').trim().toUpperCase())
-      );
-      const exactLines = countedLines.filter(line => Number(line.physical_qty) === Number(line.system_qty));
-      const errorPct = count => countedLines.length ? count / countedLines.length * 100 : 0;
-      const sortedLines = [...lines].sort((a, b) =>
-        String(a.snapshot_code).localeCompare(String(b.snapshot_code), 'es', {numeric:true})
-      );
-      const doc = new jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
-      const pageMargin = {top:36, right:12, bottom:18, left:12};
-      const addTable = (head, body, startY, options={}) => {
-        autoTable(doc, {
-          head:[head],
-          body:body.length ? body : [[...head.map((_, index) =>
-            index === 0 ? 'Sin información registrada.' : ''
-          )]],
-          startY,
-          margin:pageMargin,
-          styles:{font:'helvetica', fontSize:8, cellPadding:2, overflow:'linebreak', valign:'middle'},
-          headStyles:{fillColor:[25, 76, 110], textColor:255, fontStyle:'bold'},
-          alternateRowStyles:{fillColor:[245, 248, 251]},
-          ...options
-        });
-        return doc.lastAutoTable.finalY;
-      };
-      const addSectionTitle = title => {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(12);
-        doc.setTextColor(25, 76, 110);
-        doc.text(title, 12, 39);
-      };
-
-      addSectionTitle('DASHBOARD 360');
-      let y = addTable(['Dato de auditoría', 'Resultado'], [
-        ['Auditoría', selectedAudit.number],
-        ['Almacén', warehouse?.name || '-'],
-        ['Subalmacén', subwarehouse?.name || 'Almacén principal'],
-        ['Periodo', selectedAudit.period],
-        ['Tipo', selectedAudit.audit_type || 'GENERAL'],
-        ['Responsable', selectedAudit.responsible],
-        ['Cierre', selectedAudit.closed_at ? new Date(selectedAudit.closed_at).toLocaleString('es-PE') : '-'],
-        ['Observaciones', reportValue(selectedAudit.observations)]
-      ], 44, {columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'}}});
-      y += 6;
-      y = addTable(['Indicador 360', 'Resultado'], [
-        ['ERI final', `${Number(summary.eri || 0).toFixed(2)}%`],
-        ['Productos revisados', `${summary.counted || 0} / ${summary.lines || 0}`],
-        ['Conteos exactos', `${exactLines.length} (${errorPct(exactLines.length).toFixed(1)}%)`],
-        ['Faltantes de stock', `${shortageLines.length} (${errorPct(shortageLines.length).toFixed(1)}%)`],
-        ['Unidades faltantes', reportQuantity(summary.shortage)],
-        ['Excedentes de stock', `${surplusLines.length} (${errorPct(surplusLines.length).toFixed(1)}%)`],
-        ['Unidades excedentes', reportQuantity(summary.surplus)],
-        ['Fallas de fábrica', `${failedLines.length} (${errorPct(failedLines.length).toFixed(1)}%)`],
-        ['Pendientes', reportValue(summary.pending)]
-      ], y + 3, {columnStyles:{0:{cellWidth:72},1:{cellWidth:'auto'}}});
-      y += 6;
-      y = addTable(['Moneda', 'Valor sistema', 'Valor físico', 'Diferencia neta', 'Faltantes', 'Excedentes'],
-        (summary.valuation?.by_currency || []).map(item => [
-          item.currency,
-          currency(item.system_value, item.currency),
-          currency(item.physical_value, item.currency),
-          currency(item.difference_value, item.currency),
-          currency(item.shortage_value, item.currency),
-          currency(item.surplus_value, item.currency)
-        ]),
-        y + 3,
-        {styles:{fontSize:7, cellPadding:1.6}}
-      );
-      const reasonCounts = new Map();
-      for (const line of countedLines) {
-        const reason = reconciliationReasonLabel(line.reason);
-        reasonCounts.set(reason, (reasonCounts.get(reason) || 0) + 1);
-      }
-      addTable(['Resultado clasificado', 'Productos'], [...reasonCounts.entries()].map(row => row), y + 9);
-
-      doc.addPage('a4', 'portrait');
-      addSectionTitle('EVALUACIÓN DE ALMACENES');
-      const scoreRows = (evaluation?.scores || []).map(item => [
-        reportValue(item.criterion),
-        reportValue(item.item),
-        `${reportValue(item.score)} / ${reportValue(item.max || 5)}`
-      ]);
-      let evaluationY = addTable(
-        ['Criterio', 'Punto evaluado', 'Puntaje'],
-        scoreRows,
-        44,
-        {styles:{fontSize:7.5}, columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'},2:{cellWidth:24}}}
-      );
-      evaluationY += 7;
-      addTable(['Resultado de evaluación', 'Detalle'], [
-        ['Puntaje total', evaluation ? `${Number(evaluation.score_percent || 0).toFixed(1)}%` : 'Sin evaluación registrada'],
-        ['Observaciones', reportValue(evaluation?.observations)]
-      ], evaluationY, {columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'}}});
-
-      doc.addPage('a4', 'landscape');
-      addSectionTitle('DETALLE DEL CONTEO FÍSICO');
-      addTable(
-        ['Código', 'Descripción', 'Ubicación', 'Lote', 'U.M.', 'Sistema', 'Físico', 'Diferencia', 'Conforme', 'Condición', 'Moneda', 'Costo unitario', 'Valor sistema', 'Valor físico'],
-        sortedLines.map(line => [
-          reportValue(line.snapshot_code),
-          reportValue(line.snapshot_description),
-          reportValue(line.location_code),
-          reportValue(line.lot),
-          reportValue(line.snapshot_unit),
-          reportQuantity(line.system_qty),
-          reportQuantity(line.physical_qty),
-          reportQuantity(line.difference),
-          line.count_confirmed ? 'Sí' : 'No',
-          line.condition === 'FALLADO' ? 'Fallado' : 'Normal',
-          reportValue(line.snapshot_currency),
-          line.snapshot_unit_cost == null ? '-' : currency(line.snapshot_unit_cost, line.snapshot_currency),
-          line.snapshot_unit_cost == null
-            ? '-'
-            : currency(Number(line.system_qty) * Number(line.snapshot_unit_cost), line.snapshot_currency),
-          line.snapshot_unit_cost == null || line.physical_qty == null
-            ? '-'
-            : currency(Number(line.physical_qty) * Number(line.snapshot_unit_cost), line.snapshot_currency)
-        ]),
-        44,
-        {
-          styles:{fontSize:6, cellPadding:1.1},
-          columnStyles:{
-            0:{cellWidth:15},1:{cellWidth:36},2:{cellWidth:16},3:{cellWidth:11},4:{cellWidth:12},
-            5:{cellWidth:9},6:{cellWidth:12},7:{cellWidth:12},8:{cellWidth:13},9:{cellWidth:13},
-            10:{cellWidth:13},11:{cellWidth:11},12:{cellWidth:19},13:{cellWidth:19},14:{cellWidth:19}
-          }
-        }
-      );
-
-      doc.addPage('a4', 'portrait');
-      addSectionTitle('EVIDENCIAS Y TRAZABILIDAD');
-      let traceY = addTable(
-        ['Archivo', 'Producto / alcance', 'Observación', 'Fecha'],
-        linkedEvidence.map(item => [
-          reportValue(item.filename),
-          item.audit_line_id == null ? 'Auditoría' : (lines.find(line => line.id === item.audit_line_id)?.snapshot_code || 'Producto'),
-          reportValue(item.note),
-          item.created_at ? new Date(item.created_at).toLocaleString('es-PE') : '-'
-        ]),
-        44,
-        {styles:{fontSize:7}}
-      );
-      traceY += 7;
-      addTable(
-        ['Fecha', 'Responsable', 'Acción', 'Detalle'],
-        [...historyRows].reverse().map(item => [
-          item.created_at ? new Date(item.created_at).toLocaleString('es-PE') : '-',
-          reportValue(item.actor || selectedAudit.responsible),
-          reportValue(item.action),
-          reportValue(item.details)
-        ]),
-        traceY,
-        {styles:{fontSize:7}, columnStyles:{0:{cellWidth:35},1:{cellWidth:30},2:{cellWidth:34},3:{cellWidth:'auto'}}}
-      );
-
-      doc.addPage('a4', 'landscape');
-      addSectionTitle('MEDIDAS TOMADAS');
-      const decisionLines = sortedLines.filter(line =>
-        Number(line.difference || 0) !== 0 || line.reason || line.condition === 'FALLADO' || line.notes
-      );
-      let measuresY = addTable(
-        ['Código', 'Producto', 'Ubicación / lote', 'Diferencia', 'Resultado', 'Condición', 'Observación'],
-        decisionLines.map(line => [
-          reportValue(line.snapshot_code),
-          reportValue(line.snapshot_description),
-          [line.location_code, line.lot && `Lote ${line.lot}`].filter(Boolean).join(' / ') || '-',
-          reportQuantity(line.difference),
-          reconciliationReasonLabel(line.reason),
-          line.condition === 'FALLADO' ? 'Fallado' : 'Normal',
-          reportValue(line.notes)
-        ]),
-        44,
-        {styles:{fontSize:7.5}, columnStyles:{0:{cellWidth:22},1:{cellWidth:45},2:{cellWidth:45},3:{cellWidth:20},4:{cellWidth:33},5:{cellWidth:23},6:{cellWidth:'auto'}}}
-      );
-      measuresY += 8;
-      addTable(
-        ['Hallazgo', 'Descripción', 'Severidad / estado', 'Responsable', 'Medida / plan de acción', 'Avance / fecha'],
-        linkedFindings.flatMap(finding => {
-          const plans = linkedPlans.filter(plan => plan.finding_id === finding.id);
-          if (!plans.length) return [[
-            reportValue(finding.title), reportValue(finding.description),
-            `${reportValue(finding.severity)} / ${reportValue(finding.status)}`,
-            reportValue(finding.owner), 'Sin plan de acción registrado', reportValue(finding.due_date)
-          ]];
-          return plans.map(plan => [
-            reportValue(finding.title), reportValue(finding.description),
-            `${reportValue(finding.severity)} / ${reportValue(finding.status)}`,
-            reportValue(plan.owner || finding.owner),
-            `${reportValue(plan.action)}${plan.notes ? `\n${plan.notes}` : ''}`,
-            `${reportValue(plan.progress)}% / ${reportValue(plan.due_date)}`
-          ]);
-        }),
-        measuresY,
-        {styles:{fontSize:7}}
-      );
-
-      const pageCount = doc.getNumberOfPages();
-      for (let page = 1; page <= pageCount; page += 1) {
-        doc.setPage(page);
-        const pageWidth = doc.internal.pageSize.getWidth();
-        doc.addImage(logo, 'PNG', 12, 7, 40, 16);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(12);
-        doc.setTextColor(25, 76, 110);
-        doc.text('AUDITORÍAS DE INVENTARIO', 55, 13);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(80, 95, 110);
-        doc.text(`${selectedAudit.number} | ${warehouse?.name || 'Almacén'} | ${selectedAudit.period}`, 55, 19);
-        doc.setDrawColor(210, 220, 228);
-        doc.line(12, 27, pageWidth - 12, 27);
-        doc.setFontSize(8);
-        doc.text(`Página ${page} de ${pageCount}`, pageWidth - 12, doc.internal.pageSize.getHeight() - 8, {align:'right'});
-      }
-      doc.save(`${selectedAudit.number}_informe.pdf`);
-      setError('Informe PDF descargado.');
+      const warehouse = warehouses.find(item => item.id === selectedAudit.warehouse_id);
+      const subwarehouse = auditSubwarehouses.find(item => item.id === selectedAudit.subwarehouse_id);
+      const document = await createAuditPdf(selectedAudit, warehouse, subwarehouse);
+      document.save(`${selectedAudit.number}_informe.pdf`);
     } catch (error) {
       setError(`No se pudo generar el informe PDF: ${error.message}`);
     } finally {
@@ -807,24 +509,22 @@ export default function AuditOperations({
     }
   }
 
-  if (tab === 'inventariado') return <section className="audit-operation">
-    <div className="audit-page-heading">
-      <div><h2>Inventariado</h2><p>Vista consolidada de cantidades, ubicaciones y lotes inventariados.</p></div>
-      <button className="secondary" onClick={()=>setTab('inicio')}>Volver a tomas</button>
-    </div>
-    <div className="audit-kpis">
-      <AuditKpi label="SKU inventariados" value={inventariadoData?.counted||0}/>
-      <AuditKpi label="Exactos" value={inventariadoData?.exact||0}/>
-      <AuditKpi label="Faltantes" value={inventariadoData?.shortage_lines||0} tone="bad"/>
-      <AuditKpi label="Excedentes" value={inventariadoData?.surplus_lines||0}/>
-      <AuditKpi label="Pendientes" value={inventariadoData?.pending||0} tone="warn"/>
-      <AuditKpi label="ERI" value={`${Number(inventariadoData?.eri||0).toFixed(2)}%`}/>
-    </div>
-    <div className="compact-analysis-grid">
-      <section className="panel compact-chart-panel"><h3>Por ubicación</h3><DataTable headers={['Ubicación','Contados','Exactos','ERI']} rows={(inventariadoData?.by_subwarehouse||[]).map(x=>[x.subwarehouse_name,x.counted,x.exact,`${Number(x.eri||0).toFixed(2)}%`])}/></section>
-      <section className="panel compact-chart-panel"><h3>Por período</h3><DataTable headers={['Periodo','Contados','Exactos','ERI']} rows={(inventariadoData?.by_period||[]).map(x=>[x.period,x.counted,x.exact,`${Number(x.eri||0).toFixed(2)}%`])}/></section>
-    </div>
-  </section>;
+  async function exportReconciliationExcel() {
+    if (!isClosedAudit(selectedAudit) || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const warehouse = warehouses.find(item => item.id === selectedAudit.warehouse_id);
+      const subwarehouse = auditSubwarehouses.find(item => item.id === selectedAudit.subwarehouse_id);
+      await downloadAuditReconciliation(selectedAudit, auditLines, warehouse, subwarehouse);
+    } catch (error) {
+      setError(`No se pudo generar el Excel conciliado: ${error.message}`);
+    } finally {
+      setExportingExcel(false);
+    }
+  }
+
+  if (tab === 'inventariado') return <AuditHistory audits={audits} warehouses={warehouses}
+    subwarehouses={auditSubwarehouses} onBack={() => setTab('inicio')}/>;
 
   if (tab === 'inicio') return <section className="audit-operation">
     <div className="audit-page-heading">
@@ -858,7 +558,7 @@ export default function AuditOperations({
 
   if (tab !== 'flujo' || !selectedAudit) return null;
 
-  const isClosed = selectedAudit.status === 'CERRADO' || selectedAudit.status === 'CERRADA';
+  const isClosed = isClosedAudit(selectedAudit);
   const evaluationPct = evaluationScores.length
     ? evaluationScores.reduce((total,item)=>total+Number(item.score||0),0) /
       evaluationScores.reduce((total,item)=>total+Number(item.max||5),0) * 100
@@ -866,8 +566,8 @@ export default function AuditOperations({
   const valuation = auditSummary?.valuation || {complete:false,unvalued_lines:[],by_currency:[]};
   const location = warehouses.find(item=>item.id===selectedAudit.warehouse_id);
   const sub = auditSubwarehouses.find(item=>item.id===selectedAudit.subwarehouse_id);
-  const countProgress = currentStep===0 && auditSummary?.lines
-    ? Number(auditSummary.counted||0) / auditSummary.lines
+  const countProgress = currentStep===0 && auditLines.length
+    ? liveCount.counted / auditLines.length
     : 0;
   const progress = isClosed ? 100 : (currentStep + countProgress) / workflowSteps.length * 100;
 
@@ -886,19 +586,34 @@ export default function AuditOperations({
     </div>
 
     {currentStep===0&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div><h3>1. Conteo físico</h3><p>Registra cantidades, condición y evidencia de cada producto.</p></div><div className="audit-toolbar-actions"><button className="secondary" onClick={()=>setCameraOpen(true)} disabled={selectedAudit.status!=='EN_PROCESO'}><ScanLine size={16}/> Escanear</button></div></div>
-      <div className="audit-kpis"><AuditKpi label="ERI" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`}/><AuditKpi label="Contados" value={`${auditSummary?.counted||0} / ${auditSummary?.lines||0}`}/><AuditKpi label="Pendientes" value={auditSummary?.pending||0} tone="warn"/><AuditKpi label="Faltantes" value={auditSummary?.shortage_lines||0} tone="bad"/><AuditKpi label="Excedentes" value={auditSummary?.surplus_lines||0}/><AuditKpi label="Fallados" value={auditSummary?.factory_failure_lines||0}/></div>
-      <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span>{filteredLines.length} productos</span></div>
+      <div className="audit-stage-heading"><div><h3>1. Conteo físico</h3><p>Registra cantidades, condición y evidencia de cada producto.</p></div><div className="audit-toolbar-actions">
+        <button type="button" className="secondary" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
+        <button type="button" className="secondary" onClick={() => setRegisterOpen(true)} disabled={completingCount}><Plus size={16}/> Registrar producto</button>
+      </div></div>
+      <div className="audit-kpis"><AuditKpi label="ERI" value={`${liveCount.eri.toFixed(2)}%`}/><AuditKpi label="Contados" value={`${liveCount.counted} / ${auditLines.length}`} announce/><AuditKpi label="Pendientes" value={liveCount.pending} tone="warn"/><AuditKpi label="Faltantes" value={liveCount.shortage} tone="bad"/><AuditKpi label="Excedentes" value={liveCount.surplus}/><AuditKpi label="Fallados" value={liveCount.failed}/></div>
+      <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span>{filteredLines.length} productos</span></div>
+      {scanTarget && <div className="audit-scan-match" role="status"><Check size={16}/><div><strong>{scanTarget.code} · {scanTarget.description}</strong><span>Registra el conteo físico en la fila seleccionada.</span></div>
+        {referencePhoto && <button type="button" className="catalog-reference" onClick={() => setGallery({ ...scanTarget, id: scanTarget.productId })} aria-label={`Ver fotos de ${scanTarget.code}`}><img src={apiUrl(referencePhoto.url)} alt={`Foto principal de ${scanTarget.code}`}/></button>}
+      </div>}
+      {evidenceNotice && <div className="audit-scan-match" role="status"><Check size={16}/><strong>{evidenceNotice}</strong></div>}
+      <p className="audit-count-scroll-hint">Desliza la tabla para completar todos los campos.</p>
       {selectedAudit.audit_type!=='GENERAL'&&selectedAudit.status==='EN_PROCESO'&&<div className="audit-add-product"><Search size={16}/><input value={addingProduct} onChange={event=>setAddingProduct(event.target.value)} placeholder="Añadir producto por código o descripción"/>{filteredProducts.length>0&&<div className="audit-product-suggestions">{filteredProducts.map(product=><button type="button" key={product.id} disabled={adding} onClick={()=>addSelectedProduct(product.id)}><b>{product.code}</b><span>{product.description}</span></button>)}</div>}</div>}
       <div className="audit-stock-source">Los productos y saldos se toman automáticamente de la última base de data maestra de esta ubicación.</div>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
       <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Ubicación</th><th>Lote</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Notas</th><th>Evidencia</th><th></th></tr></thead><tbody>{visibleLines.map(line=>
         <AuditCountRow key={line.id} line={line} disabled={selectedAudit.status!=='EN_PROCESO'} selected={selectedLine===line.id}
-          draftsRef={countDraftsRef} setError={setError} countLine={countLine} uploadLineEvidence={uploadLineEvidence}/>
+          draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine} onAttachEvidence={setEvidenceLine}
+          onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}/>
       )}{!filteredLines.length&&<tr><td colSpan="12" className="muted">No hay productos para mostrar.</td></tr>}</tbody></table></div>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
-      {cameraOpen&&<div className="audit-camera-backdrop"><section className="audit-camera-modal"><div className="audit-page-heading"><div><h2>Escanear producto</h2><p>Apunta la cámara al QR o código de barras.</p></div><button className="secondary" onClick={()=>setCameraOpen(false)}>Cerrar</button></div><video ref={videoRef} playsInline muted/><p className="audit-camera-fallback"><AlertCircle size={15}/> Si la cámara no es compatible, usa la búsqueda por código.</p></section></div>}
-      <div className="audit-action-footer"><span>{auditSummary?.pending?`${auditSummary.pending} productos pendientes. Al continuar se guardarán las cantidades ingresadas.`:auditLines.length?'Conteo completo':'No hay productos en esta auditoría'}</span><button className="primary" disabled={!auditLines.length||selectedAudit.status!=='EN_PROCESO'||completingCount} onClick={completeCount}>{completingCount?'Guardando conteo...':'Completar conteo y continuar'}</button></div>
+      {cameraOpen && selectedAudit.status === 'EN_PROCESO' &&
+        <InventoryScanner onScan={selectScannedProduct} onClose={() => setCameraOpen(false)}/>}
+      {registerOpen && selectedAudit.status === 'EN_PROCESO' &&
+        <AuditProductForm onRegister={registerProduct} onClose={() => setRegisterOpen(false)}/>}
+      {evidenceLine && selectedAudit.status === 'EN_PROCESO' &&
+        <AuditEvidenceForm line={evidenceLine} onUpload={uploadLineEvidence} onClose={() => setEvidenceLine(null)}/>}
+      {gallery && <ProductPhotoGallery product={gallery} onClose={() => setGallery(null)}/>}
+      <div className="audit-action-footer"><span>{liveCount.pending?`${liveCount.pending} productos pendientes. Al continuar se guardarán las cantidades ingresadas.`:auditLines.length?'Conteo completo. Al continuar se guardarán las cantidades ingresadas.':'No hay productos en esta auditoría'}</span><button className="primary" disabled={!auditLines.length||selectedAudit.status!=='EN_PROCESO'||completingCount} onClick={completeCount}>{completingCount?'Guardando conteo...':'Completar conteo y continuar'}</button></div>
     </section>}
 
     {currentStep===1&&<section className="audit-stage">
@@ -928,7 +643,13 @@ export default function AuditOperations({
     </section>}
 
     {currentStep>=3&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div><h3>{isClosed?'4. Cierre completado':'4. Cierre y valorizado'}</h3><p>{isClosed?'La auditoría y su valorizado quedaron registrados.':'Revisa el valorizado por moneda antes de cerrar definitivamente.'}</p></div><div className="audit-toolbar-actions"><button className="secondary" onClick={exportResults}><Download size={16}/> Exportar detalle</button>{isClosed&&<button className="primary" onClick={exportAuditPdf} disabled={generatingPdf}><Download size={16}/>{generatingPdf?'Generando informe...':'Descargar informe PDF'}</button>}</div></div>
+      <div className="audit-stage-heading">
+        <div><h3>{isClosed ? '4. Cierre completado' : '4. Cierre y valorizado'}</h3><p>{isClosed ? 'La auditoría y su valorizado quedaron registrados.' : 'Revisa el valorizado por moneda antes de cerrar definitivamente.'}</p></div>
+        {isClosed && <div className="audit-toolbar-actions">
+          <button type="button" className="secondary" onClick={exportReconciliationExcel} disabled={exportingExcel}><Download size={16}/>{exportingExcel ? 'Generando Excel…' : 'Descargar Excel conciliado'}</button>
+          <button type="button" className="primary" onClick={exportAuditPdf} disabled={generatingPdf}><Download size={16}/>{generatingPdf ? 'Generando informe…' : 'Descargar informe PDF'}</button>
+        </div>}
+      </div>
       {!valuation.complete&&<div className="audit-valuation-warning"><AlertCircle size={17}/><div><b>Valorizado incompleto</b><span>Completa los costos unitarios faltantes para cerrar la auditoría.</span></div></div>}
       <div className="audit-kpis audit-closure-kpis"><AuditKpi label="ERI final" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`}/><AuditKpi label="Evaluación de almacén" value={auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}%`:'Sin evaluación'}/><AuditKpi label="Productos conciliados" value={`${auditSummary?.counted||0} / ${auditSummary?.lines||0}`}/></div>
       <ValuationTable valuation={valuation}/>
@@ -1023,8 +744,8 @@ function AuditReconciliationRow({line, onSave, onEditingChange, editingDisabled}
   </tr>;
 }
 
-function AuditCountRow({line, disabled, selected, draftsRef, setError, countLine, uploadLineEvidence}) {
-  const savedDraft = draftsRef.current.get(line.id) || {};
+function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError, countLine, onAttachEvidence, onViewPhotos}) {
+  const savedDraft = draft || {};
   const initialQty = savedDraft.physical_qty ?? line.physical_qty ?? '';
   const [locationCode, setLocationCode] = useState(savedDraft.location_code ?? line.location_code ?? '');
   const [lot, setLot] = useState(savedDraft.lot ?? line.lot ?? '');
@@ -1040,16 +761,7 @@ function AuditCountRow({line, disabled, selected, draftsRef, setError, countLine
   );
 
   function updateDraft(patch) {
-    const previous = draftsRef.current.get(line.id) || {
-      physical_qty:line.physical_qty ?? '',
-      reason:line.reason || '',
-      condition:line.condition || 'NORMAL',
-      notes:line.notes || '',
-      location_code:line.location_code || '',
-      lot:line.lot || '',
-      count_confirmed:Boolean(line.count_confirmed)
-    };
-    draftsRef.current.set(line.id, {...previous,...patch});
+    onDraftChange(line, patch);
   }
 
   function changePhysicalQty(event) {
@@ -1075,11 +787,18 @@ function AuditCountRow({line, disabled, selected, draftsRef, setError, countLine
         physical_qty:systemQty,
         reason:'',
         other_reason:'',
-        count_confirmed:true
+        count_confirmed:true,
+        beforeConfirmation:{ physical_qty:physicalQty, reason, other_reason:otherReason }
       });
       return;
     }
-    updateDraft({count_confirmed:false});
+    const previous = savedDraft.beforeConfirmation;
+    if (previous) {
+      setPhysicalQty(previous.physical_qty);
+      setReason(previous.reason);
+      setOtherReason(previous.other_reason);
+    }
+    updateDraft({ ...previous, beforeConfirmation:null, count_confirmed:false });
   }
 
   async function saveCount() {
@@ -1094,26 +813,28 @@ function AuditCountRow({line, disabled, selected, draftsRef, setError, countLine
       physical_qty:physicalQty,reason:savedReason,other_reason:otherReason,condition,notes,
       location_code:locationCode,lot,count_confirmed:countConfirmed
     });
-    await countLine(line, physicalQty, savedReason, notes, condition, locationCode, '', '', countConfirmed, lot);
+    const saved = await countLine(line, physicalQty, savedReason, notes, condition, locationCode, '', '', countConfirmed, lot);
+    if (saved && countConfirmed) updateDraft({beforeConfirmation:null});
   }
 
   const variance = varianceStatus(physicalQty, line.system_qty);
-  const difference = physicalQty === '' ? null : Number(physicalQty) - Number(line.system_qty);
+  const difference = variance === 'Pendiente' ? null : Number(physicalQty) - Number(line.system_qty);
   const varianceClass = variance === 'Faltante' ? 'shortage' :
     variance === 'Excedente' ? 'surplus' : variance === 'Conforme' ? 'exact' : 'pending';
 
   return <tr className={selected?'audit-row-selected':''}>
-    <td><div className="product-cell"><label className="audit-count-confirmation"><input type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><div><b>{line.snapshot_code}</b><small>{line.snapshot_description}</small><small>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small></div></div></td>
+    <td><div className="product-cell"><label className="audit-count-confirmation"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><ProductPhotoPreview productId={line.product_id} code={line.snapshot_code} name={line.snapshot_description}><small>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small></ProductPhotoPreview></div></td>
     <td><input aria-label={`Ubicación de ${line.snapshot_code}`} value={locationCode} maxLength="80" onChange={event=>{setLocationCode(event.target.value);updateDraft({location_code:event.target.value})}} placeholder="Ubicación" disabled={disabled||countConfirmed}/></td>
     <td><input aria-label={`Lote de ${line.snapshot_code}`} value={lot} maxLength="80" onChange={event=>{setLot(event.target.value);updateDraft({lot:event.target.value})}} placeholder="Lote" disabled={disabled||countConfirmed}/></td>
     <td>{line.system_qty}</td>
-    <td><input id={`physical-${line.id}`} type="number" min="0" step="any" value={physicalQty} onChange={changePhysicalQty} disabled={disabled||countConfirmed}/></td>
+    <td><input id={`physical-${line.id}`} aria-label={`Conteo físico de ${line.snapshot_code}`} type="number" inputMode="decimal" min="0" step="any" value={physicalQty} onChange={changePhysicalQty} disabled={disabled||countConfirmed}/></td>
     <td>{difference==null?<span className="audit-variance pending">Pendiente</span>:<b className={`stock-difference ${difference<0?'negative':difference>0?'positive':'exact'}`}>{difference>0?'+':''}{difference}</b>}</td>
     <td><span className={`audit-variance ${varianceClass}`}>{variance}</span></td>
     <td><select value={condition} onChange={event=>{setCondition(event.target.value);updateDraft({condition:event.target.value})}} disabled={disabled||countConfirmed}><option value="NORMAL">Normal</option><option value="FALLADO">Fallado</option></select></td>
     <td><select value={reason} onChange={event=>{setReason(event.target.value);updateDraft({reason:event.target.value})}} disabled={disabled||countConfirmed}><option value="">Sin diferencia</option>{reasons.map(option=><option key={option} value={option}>{reconciliationReasonLabel(option)}</option>)}</select>{reason==='OTROS'&&<input className="audit-other-reason" value={otherReason} onChange={event=>{setOtherReason(event.target.value);updateDraft({other_reason:event.target.value})}} placeholder="Especifica el motivo" disabled={disabled||countConfirmed}/>}</td>
     <td><input value={notes} onChange={event=>{setNotes(event.target.value);updateDraft({notes:event.target.value})}} placeholder="Observación" disabled={disabled||countConfirmed}/></td>
-    <td><label className="audit-evidence-button"><Camera size={15}/><span>Adjuntar</span><input type="file" accept="image/*,.pdf" capture="environment" disabled={disabled||countConfirmed} onChange={event=>uploadLineEvidence(line,event)}/></label></td>
+    <td><div className="row-actions"><button type="button" className="secondary compact-btn" disabled={disabled} onClick={() => onAttachEvidence(line)}><Camera size={15}/> Adjuntar</button>
+      <button type="button" className="secondary compact-btn" onClick={() => onViewPhotos(line)}>Ver fotos</button></div></td>
     <td><button className="secondary" disabled={disabled} onClick={saveCount}>{countConfirmed?'Guardar conformidad':'Guardar'}</button></td>
   </tr>;
 }
@@ -1132,8 +853,8 @@ function PaginationControls({page, pageSize, totalItems, onPageChange}) {
   </div>;
 }
 
-function AuditKpi({label,value,tone=''}) {
-  return <div className={`audit-kpi ${tone}`}><span>{label}</span><strong>{value}</strong></div>;
+function AuditKpi({label,value,tone='',announce=false}) {
+  return <div className={`audit-kpi ${tone}`} aria-live={announce ? 'polite' : undefined} aria-atomic={announce || undefined}><span>{label}</span><strong>{value}</strong></div>;
 }
 
 function ValuationTable({valuation}) {

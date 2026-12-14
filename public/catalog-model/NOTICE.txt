@@ -1,0 +1,5 @@
+U²-Net (u2netp), by Xuebin Qin et al., licensed under Apache License 2.0.
+Project: https://github.com/xuebinqin/U-2-Net
+Paper: U²-Net: Going Deeper with Nested U-Structure for Salient Object Detection (2020).
+ONNX distribution: https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+SHA-256: 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
