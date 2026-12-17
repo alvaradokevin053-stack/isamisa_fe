@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Eye, FileText, Paperclip, Search } from 'lucide-react';
+import { ArrowLeft, Download, Eye, FileText, History, Paperclip, Search } from 'lucide-react';
 import { api, apiUrl } from './api';
 import { downloadAuditReconciliation } from './auditExcel';
 import { createAuditPdf, formatAuditDate, isClosedAudit, loadAuditDocuments } from './auditReport';
@@ -95,9 +95,9 @@ function AuditHistoryDetail({ audit, warehouse, subwarehouse, onBack }) {
       </div>
       <section className="audit-history-section">
         <h3>Valorización al cierre</h3>
-        {valuation.length ? <div className="table-wrap audit-table"><table>
+        {valuation.length ? <div className="table-wrap audit-table audit-valuation-table"><table>
           <thead><tr><th>Moneda</th><th>Valor sistema</th><th>Valor físico</th><th>Diferencia neta</th><th>Faltantes</th><th>Excedentes</th></tr></thead>
-          <tbody>{valuation.map(row => <tr key={row.currency}><td><b>{row.currency}</b></td>{['system_value', 'physical_value', 'difference_value', 'shortage_value', 'surplus_value'].map(field => <td key={field}>{row[field] == null ? '—' : money.format(row[field])}</td>)}</tr>)}</tbody>
+          <tbody>{valuation.map(row => <tr key={row.currency}><td data-label="Moneda"><span className="audit-currency">{row.currency}</span></td>{['system_value', 'physical_value', 'difference_value', 'shortage_value', 'surplus_value'].map((field, index) => <td key={field} className="audit-num" data-label={['Valor sistema', 'Valor físico', 'Diferencia neta', 'Faltantes', 'Excedentes'][index]}>{row[field] == null ? '—' : money.format(row[field])}</td>)}</tr>)}</tbody>
         </table></div> : <p className="muted">No hay una valorización registrada.</p>}
       </section>
       <section className="audit-history-section">
@@ -174,7 +174,7 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
 
   return <section className="audit-operation audit-history">
     <div className="audit-page-heading">
-      <div><h2>Inventariado</h2><p>Histórico de inventarios cerrados</p></div>
+      <div className="audit-heading-main"><span className="audit-heading-icon"><History size={20}/></span><div><h2>Inventariado</h2><p>Histórico de inventarios cerrados</p></div></div>
       <button type="button" className="secondary" onClick={onBack}><ArrowLeft size={15}/> Volver a tomas</button>
     </div>
     <div className="audit-history-filters">
@@ -200,12 +200,12 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
           const summary = summaries?.get(audit.id);
           const subwarehouse = subwarehouseById.get(audit.subwarehouse_id);
           return <tr key={audit.id}>
-            <td><b>{audit.number}</b><small>{types[audit.audit_type] || 'General'}</small></td>
-            <td>{warehouseById.get(audit.warehouse_id)?.name || '—'}<small>{subwarehouse?.name || 'Principal'}</small></td>
-            <td>{audit.period}</td><td>{formatAuditDate(audit.closed_at)}</td><td>{audit.responsible}</td>
-            <td>{summary ? number.format(summary.counted) : summaries ? '0' : '—'}</td>
-            <td>{summary?.counted ? `${Number(summary.eri).toFixed(2)}%` : '—'}</td>
-            <td><div className="audit-toolbar-actions">
+            <td data-label="N.º de inventario"><b>{audit.number}</b><small>{types[audit.audit_type] || 'General'}</small></td>
+            <td data-label="Ubicación">{warehouseById.get(audit.warehouse_id)?.name || '—'}<small>{subwarehouse?.name || 'Principal'}</small></td>
+            <td data-label="Periodo">{audit.period}</td><td data-label="Fecha de cierre">{formatAuditDate(audit.closed_at)}</td><td data-label="Responsable">{audit.responsible}</td>
+            <td data-label="SKUs contados">{summary ? number.format(summary.counted) : summaries ? '0' : '—'}</td>
+            <td data-label="ERI">{summary?.counted ? <b className="audit-eri-value">{Number(summary.eri).toFixed(2)}%</b> : '—'}</td>
+            <td className="audit-open-cell"><div className="audit-toolbar-actions">
               <button type="button" className="secondary compact-btn" onClick={() => setSelected(audit)}><Eye size={15}/> Ver inventario</button>
               <button type="button" className="secondary compact-btn" aria-label={`Descargar PDF del inventario ${audit.number}`}
                 disabled={downloading !== null} onClick={() => downloadPdf(audit)}><FileText size={15}/>{downloading === audit.id ? 'Generando…' : 'PDF'}</button>

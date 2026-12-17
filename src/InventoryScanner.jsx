@@ -84,7 +84,10 @@ export default function InventoryScanner({ onScan, onClose }) {
       <div><h2 id="audit-scanner-title">Escanear producto</h2><p>Lee el QR o código de barras de la etiqueta de inventario.</p></div>
       <button type="button" className="secondary" onClick={onClose}>Cerrar</button>
     </div>
-    <video ref={video} hidden={camera === 'unavailable'} playsInline muted aria-label="Vista de la cámara"/>
+    <div className="audit-scanner-viewport" hidden={camera === 'unavailable'}>
+      <video ref={video} hidden={camera === 'unavailable'} playsInline muted aria-label="Vista de la cámara"/>
+      <span className="audit-scanner-frame" aria-hidden="true"/>
+    </div>
     {camera === 'starting' && <p role="status" className="muted">Preparando cámara…</p>}
     {problem && <p role="alert" className="audit-scan-error">{problem}</p>}
     <form className="audit-scanner-form" onSubmit={event => { event.preventDefault(); setProblem(onScan(code) || ''); }}>

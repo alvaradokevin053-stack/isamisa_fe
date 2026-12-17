@@ -4,5 +4,6 @@ import App from './App';
 import './interface.css';
 import './styles.css';
 import './shell.css';
+import './audit.css';
 
 createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);
