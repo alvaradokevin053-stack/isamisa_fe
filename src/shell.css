@@ -141,6 +141,38 @@ kbd {
   .sidebar-collapsed .sidebar-bottom { padding-inline: 0; }
 }
 
+/* Laptops con pantalla baja: el menú se compacta para que todos los módulos se vean sin desplazarse. */
+@media (min-width: 901px) and (max-height: 860px) {
+  .shell:not(.sidebar-collapsed) .sidebar { padding-top: 16px; }
+  .shell:not(.sidebar-collapsed) .brand { margin-bottom: 10px; }
+  .shell:not(.sidebar-collapsed) .brand-logo { height: 52px; padding: 7px 12px; }
+  .shell:not(.sidebar-collapsed) .sidebar-handle { top: 76px; }
+  .shell:not(.sidebar-collapsed) .nav-caption { padding: 6px 12px 3px; }
+  .shell:not(.sidebar-collapsed) .nav-group { gap: 2px; margin-bottom: 6px; }
+  .shell:not(.sidebar-collapsed) .nav-item { min-height: 38px; padding: 3px 10px; }
+  .shell:not(.sidebar-collapsed) .nav-icon { width: 28px; height: 28px; border-radius: 9px; }
+  .shell:not(.sidebar-collapsed) .sidebar-bottom { padding-top: 8px; }
+  .shell:not(.sidebar-collapsed) .user-card { padding: 5px 8px; }
+  .sidebar-collapsed .brand { margin-bottom: 10px; }
+  .sidebar-collapsed .nav-item { padding: 3px 0; }
+  .sidebar-collapsed .nav-item .nav-icon { width: 34px; height: 34px; }
+  .sidebar-collapsed .nav-caption { margin: 5px 12px; }
+}
+@media (min-width: 901px) and (max-height: 700px) {
+  .sidebar { top: 12px; bottom: 12px; }
+  .shell:not(.sidebar-collapsed) .sidebar { padding-top: 12px; }
+  .shell:not(.sidebar-collapsed) .brand-logo { height: 44px; padding: 6px 12px; }
+  .shell:not(.sidebar-collapsed) .sidebar-handle { top: 64px; }
+  .shell:not(.sidebar-collapsed) .nav-caption { padding: 4px 12px 2px; font-size: 9.5px; }
+  .shell:not(.sidebar-collapsed) .nav-group { margin-bottom: 4px; }
+  .shell:not(.sidebar-collapsed) .nav-item { min-height: 34px; padding: 2px 10px; font-size: 12.5px; }
+  .shell:not(.sidebar-collapsed) .nav-icon { width: 26px; height: 26px; border-radius: 8px; }
+  .sidebar-collapsed .brand-mark { width: 44px; height: 44px; background-size: 174px auto; background-position: 1px -14px; }
+  .sidebar-collapsed .nav-item { padding: 2px 0; min-height: 34px; }
+  .sidebar-collapsed .nav-item .nav-icon { width: 30px; height: 30px; border-radius: 10px; }
+  .sidebar-collapsed .nav-caption { margin: 3px 12px; }
+}
+
 /* ---------- Cabecera del módulo ---------- */
 .topbar {
   min-height: 84px; padding: 12px var(--content-padding);

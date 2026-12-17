@@ -10,13 +10,10 @@ const families = {
 };
 
 // Identidad de cada módulo: familia de color, grupo del menú y una frase que explica para qué sirve.
+// El orden de esta lista es el orden del menú: General, Operación, Análisis, Maestros y Sistema.
 export const modules = [
   { label: 'Dashboard 360°', key: 'dashboard', ...families.analysis, icon: LayoutDashboard, group: 'General',
     description: 'Exactitud, impacto y seguimiento de los inventarios en una sola vista.' },
-  { label: 'Data maestras', key: 'master_data', ...families.masters, icon: Database, group: 'Maestros',
-    description: 'Catálogo de productos y bases de stock por almacén.' },
-  { label: 'Almacenes', key: 'warehouses', ...families.masters, icon: Warehouse, group: 'Maestros',
-    description: 'Almacenes principales, subalmacenes y su estado.' },
   { label: 'Toma de inventario', key: 'audits', ...families.operation, icon: ClipboardCheck, group: 'Operación',
     description: 'Conteo, evaluación, conciliación y cierre de cada auditoría.' },
   { label: 'Recepciones', key: 'receipts', ...families.operation, icon: PackageCheck, group: 'Operación',
@@ -25,6 +22,10 @@ export const modules = [
     description: 'Diseño e impresión de etiquetas con QR y código de barras.' },
   { label: 'Reportes e históricos', key: 'reports', ...families.analysis, icon: FileChartColumn, group: 'Análisis',
     description: 'Diferencias valorizadas por almacén, periodo y familia.' },
+  { label: 'Data maestras', key: 'master_data', ...families.masters, icon: Database, group: 'Maestros',
+    description: 'Catálogo de productos y bases de stock por almacén.' },
+  { label: 'Almacenes', key: 'warehouses', ...families.masters, icon: Warehouse, group: 'Maestros',
+    description: 'Almacenes principales, subalmacenes y su estado.' },
   { label: 'Configuración', key: 'settings', ...families.system, icon: Settings, group: 'Sistema',
     description: 'Tu cuenta, usuarios y permisos de acceso.' },
 ];
