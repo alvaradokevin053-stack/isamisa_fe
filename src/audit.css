@@ -959,3 +959,51 @@ tr[data-step="4"] .audit-id-icon { background: var(--au-ok-soft); color: var(--a
   .audit-quick-modal[open], .aq-card.aq-enter-next, .aq-card.aq-enter-previous { animation: none; }
   .aq-progress span { transition: none; }
 }
+
+/* ---------- Anulación de tomas ---------- */
+.audit-state.state-anulado { background: #f2f4f7; color: #6b7280; box-shadow: inset 0 0 0 1px #e1e5eb; }
+.audit-row-annulled td { color: var(--ink-muted, #6b7280); }
+.audit-row-annulled .audit-id-cell b { color: var(--ink-muted, #6b7280); text-decoration: line-through; text-decoration-color: #c3c9d2; }
+.audit-row-annulled .audit-id-icon { background: #f2f4f7; color: #8a93a0; }
+.audit-row-annulled .audit-mini-steps { opacity: .35; }
+.audit-cancel-button { color: #b42318 !important; }
+.audit-cancel-button:hover:not(:disabled) { border-color: #f3d0cc !important; background: #fdf1f0 !important; }
+.audit-annulled-banner {
+  display: flex; align-items: flex-start; gap: 14px; margin: 0 0 16px; padding: 14px 16px;
+  border: 1px solid #f1d3cf; border-radius: 16px; background: linear-gradient(135deg, #fdf3f2, #fff);
+}
+.audit-annulled-banner b { display: block; color: #8f1d14; font-size: 14px; }
+.audit-annulled-banner p { margin: 4px 0 0; color: var(--ink-strong, #1f2937); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.audit-annulled-banner p span { color: var(--ink-muted, #6b7280); font-weight: 650; }
+.audit-annulled-banner small { display: block; margin-top: 6px; color: var(--ink-muted, #6b7280); font-size: 12px; }
+.audit-annulled-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #fbe4e1; color: #b42318; }
+.audit-stepper-wrap.annulled { opacity: .55; filter: grayscale(1); }
+.audit-cancel-form { display: grid; gap: 14px; }
+.audit-cancel-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.audit-cancel-summary div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line, #e5e9f0); border-radius: 12px; background: #fafbfd; min-width: 0; }
+.audit-cancel-summary small { color: var(--ink-muted, #6b7280); font-size: 11px; }
+.audit-cancel-summary b { color: var(--ink-strong, #1f2937); font-size: 12.5px; overflow-wrap: anywhere; }
+.audit-cancel-effects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.audit-cancel-effects li { display: flex; align-items: flex-start; gap: 7px; color: var(--ink, #374151); font-size: 12.5px; line-height: 1.4; }
+.audit-cancel-effects svg { flex: none; margin-top: 2px; color: #b42318; }
+.audit-cancel-reasons { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.audit-cancel-reasons legend { margin-bottom: 8px; padding: 0; color: var(--ink-strong, #1f2937); font-size: 12.5px; font-weight: 700; }
+.audit-cancel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.audit-cancel-chips button {
+  padding: 6px 11px; border: 1px solid var(--line, #e5e9f0); border-radius: 999px; background: #fff;
+  color: var(--ink, #374151); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.audit-cancel-chips button:hover:not(:disabled) { border-color: #f1c4bf; background: #fdf6f5; }
+.audit-cancel-chips button.selected { border-color: #b42318; background: #fdf1f0; color: #8f1d14; }
+.audit-cancel-form textarea {
+  width: 100%; min-height: 76px; padding: 10px 12px; border: 1px solid #d5dee8; border-radius: 11px; background: #fff;
+  color: var(--ink-strong, #1f2937); font: inherit; font-size: 14px; line-height: 1.45; resize: vertical;
+  transition: border-color .2s, box-shadow .2s;
+}
+.audit-cancel-form textarea:focus { border-color: #b42318; outline: 0; box-shadow: 0 0 0 3px rgba(180, 35, 24, .12); }
+.audit-cancel-confirm input:focus { border-color: #b42318 !important; box-shadow: 0 0 0 3px rgba(180, 35, 24, .12) !important; }
+.audit-cancel-confirm b { font-family: ui-monospace, Consolas, monospace; color: #8f1d14; }
+@media (max-width: 700px) {
+  .audit-cancel-summary, .audit-cancel-effects { grid-template-columns: 1fr; }
+  .audit-annulled-banner { padding: 12px; }
+}

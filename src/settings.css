@@ -356,3 +356,17 @@ b > .settings-tag { margin-left: 8px; vertical-align: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .sync-status i::after, .settings-content, .settings-dialog[open] { animation: none !important; }
 }
+
+/* ---------- Sesión: aviso de inactividad ---------- */
+.auth-notice {
+  display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid #f2dfb0; border-radius: 8px;
+  background: #fdf8ec; color: #7a5a12; font-size: 12px; line-height: 1.45;
+}
+.auth-notice svg { flex: none; margin-top: 1px; }
+.idle-warning { display: flex; align-items: center; gap: 14px; }
+.idle-warning p { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 1.5; }
+.idle-warning b { color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.idle-warning-clock {
+  display: grid; flex: none; place-items: center; width: 46px; height: 46px; border-radius: 14px;
+  background: #fdf3dc; color: #a06c00;
+}

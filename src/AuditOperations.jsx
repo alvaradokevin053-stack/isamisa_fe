@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, ArrowRight, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
+  AlertCircle, ArrowLeft, ArrowRight, Ban, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, ClipboardCheck, ClipboardList, Clock, Download, FileSpreadsheet, FileText, Gauge, History,
   Images, Info, ListChecks, Lock, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
   ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X, Zap
@@ -8,7 +8,8 @@ import {
 import { api, apiUpload, apiUrl } from './api';
 import { warehouseAuditCriteria } from './auditCriteria';
 import AuditHistory from './AuditHistory';
-import { createAuditPdf, isClosedAudit, reconciliationReasonLabel } from './auditReport';
+import { createAuditPdf, isAnnulledAudit, isClosedAudit, reconciliationReasonLabel } from './auditReport';
+import AuditCancelDialog from './AuditCancelDialog';
 import { downloadAuditReconciliation } from './auditExcel';
 import InventoryScanner from './InventoryScanner';
 import AuditProductForm from './AuditProductForm';
@@ -79,7 +80,8 @@ function statusLabel(status) {
     CONCILIACION: 'Conciliación',
     CIERRE: 'Pendiente de cierre',
     CERRADO: 'Cerrado',
-    CERRADA: 'Cerrado'
+    CERRADA: 'Cerrado',
+    ANULADO: 'Anulada'
   })[status] || status;
 }
 
@@ -113,8 +115,9 @@ function countSummary(lines, drafts) {
 export default function AuditOperations({
   tab, setTab, audits, warehouses, auditSubwarehouses, products, refresh, setError,
   selectedAudit, auditLines, auditSummary, openAudit, countLine, auditForm, setAuditForm,
-  evaluations, refreshEvaluations, uploadFile
+  evaluations, refreshEvaluations, uploadFile, isAdmin = false
 }) {
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('TODOS');
@@ -280,9 +283,11 @@ export default function AuditOperations({
 
   const visibleAudits = audits.filter(audit => {
     const location = `${warehouses.find(item => item.id === audit.warehouse_id)?.name || ''} ${auditSubwarehouses.find(item => item.id === audit.subwarehouse_id)?.name || ''}`;
-    const matchesStatus = statusFilter === 'TODOS' ||
-      (statusFilter === 'ABIERTAS' && !['CERRADO','CERRADA'].includes(audit.status)) ||
-      (statusFilter === 'CERRADO' && ['CERRADO','CERRADA'].includes(audit.status));
+    // «Todas» muestra las tomas vigentes; las anuladas tienen su propio filtro.
+    const annulled = isAnnulledAudit(audit);
+    const matchesStatus = statusFilter === 'ANULADAS' ? annulled : !annulled && (statusFilter === 'TODOS' ||
+      (statusFilter === 'ABIERTAS' && !isClosedAudit(audit)) ||
+      (statusFilter === 'CERRADO' && isClosedAudit(audit)));
     return matchesStatus && `${audit.number} ${audit.responsible} ${audit.period} ${location}`
       .toLocaleLowerCase().includes(auditSearch.trim().toLocaleLowerCase());
   });
@@ -309,6 +314,15 @@ export default function AuditOperations({
     } catch (error) {
       setError(error.message);
     }
+  }
+
+  async function auditCancelled(updated) {
+    setCancelOpen(false);
+    setCountDrafts(new Map());
+    await refresh();
+    await openAudit(updated);
+    setHistoryVersion(value => value + 1);
+    setError(`Toma ${updated.number} anulada. La ubicación quedó libre para crear una nueva toma.`);
   }
 
   async function chooseAudit(audit) {
@@ -584,13 +598,15 @@ export default function AuditOperations({
     subwarehouses={auditSubwarehouses} onBack={() => setTab('inicio')}/>;
 
   if (tab === 'inicio') {
-    const isClosedStatus = status => ['CERRADO','CERRADA'].includes(status);
-    const openAudits = audits.filter(audit => !isClosedStatus(audit.status)).length;
-    const stageCounts = workflowSteps.map((_, index) => audits.filter(audit => stepForStatus(audit.status) === index).length);
+    const current = audits.filter(audit => !isAnnulledAudit(audit));
+    const annulledCount = audits.length - current.length;
+    const openAudits = current.filter(audit => !isClosedAudit(audit)).length;
+    const stageCounts = workflowSteps.map((_, index) => current.filter(audit => !isClosedAudit(audit) && stepForStatus(audit.status) === index).length);
     const statusOptions = [
-      ['TODOS', 'Todas', audits.length],
+      ['TODOS', 'Todas', current.length],
       ['ABIERTAS', 'En curso', openAudits],
-      ['CERRADO', 'Cerradas', audits.length - openAudits]
+      ['CERRADO', 'Cerradas', current.length - openAudits],
+      ...(annulledCount || statusFilter === 'ANULADAS' ? [['ANULADAS', 'Anuladas', annulledCount]] : [])
     ];
     return <section className="audit-operation audit-home">
     <div className="audit-page-heading">
@@ -602,7 +618,7 @@ export default function AuditOperations({
         const Icon = stepIcons[index];
         return <div key={label} className="audit-overview-item" data-step={index}><span className="audit-overview-icon"><Icon size={17}/></span><div><strong>{stageCounts[index]}</strong><small>{['En conteo', 'En evaluación', 'En conciliación', 'Por cerrar'][index]}</small></div></div>;
       })}
-      <div className="audit-overview-item" data-step="done"><span className="audit-overview-icon"><CircleCheck size={17}/></span><div><strong>{audits.length - openAudits}</strong><small>Cerradas</small></div></div>
+      <div className="audit-overview-item" data-step="done"><span className="audit-overview-icon"><CircleCheck size={17}/></span><div><strong>{current.length - openAudits}</strong><small>Cerradas</small></div></div>
     </div>
     {showCreate&&<form className="audit-create-form" onSubmit={createAudit}>
       <div className="audit-create-heading audit-field-wide"><span className="audit-heading-icon"><Plus size={18}/></span><div><h3>Nueva toma de inventario</h3><p>Define la ubicación, el periodo y el responsable del conteo.</p></div></div>
@@ -628,14 +644,15 @@ export default function AuditOperations({
         const sub=auditSubwarehouses.find(item=>item.id===audit.subwarehouse_id);
         const summary=auditSummary?.id===audit.id?auditSummary:null;
         const step=stepForStatus(audit.status);
-        return <tr key={audit.id} data-step={step}>
-          <td data-label="Auditoría"><div className="audit-id-cell"><span className="audit-id-icon">{React.createElement(step>=4?CircleCheck:stepIcons[step],{size:16})}</span><div><b>{audit.number}</b><small>{auditTypeLabels[audit.audit_type||'GENERAL']||audit.audit_type}</small></div></div></td>
+        const annulled=isAnnulledAudit(audit);
+        return <tr key={audit.id} data-step={annulled?'annulled':step} className={annulled?'audit-row-annulled':undefined}>
+          <td data-label="Auditoría"><div className="audit-id-cell"><span className="audit-id-icon">{React.createElement(annulled?Ban:step>=4?CircleCheck:stepIcons[step],{size:16})}</span><div><b>{audit.number}</b><small>{auditTypeLabels[audit.audit_type||'GENERAL']||audit.audit_type}</small></div></div></td>
           <td data-label="Ubicación">{location?.name||'—'}{sub&&<small>{sub.name}</small>}</td>
           <td data-label="Responsable">{audit.responsible}</td>
           <td data-label="Periodo">{audit.period}</td>
-          <td data-label="Progreso"><div className="audit-row-progress"><span className="audit-mini-steps" aria-hidden="true">{workflowSteps.map((label,index)=><i key={label} className={index<step?'done':index===step?'now':''}/>)}</span><small>{summary?`${summary.counted}/${summary.lines} conteos`:step>=4?'Flujo completo':`Paso ${step+1} de ${workflowSteps.length}`}</small></div></td>
+          <td data-label="Progreso"><div className="audit-row-progress"><span className="audit-mini-steps" aria-hidden="true">{workflowSteps.map((label,index)=><i key={label} className={index<step?'done':index===step?'now':''}/>)}</span><small>{annulled?`Anulada${audit.cancelled_at?` el ${new Date(audit.cancelled_at).toLocaleDateString('es-PE')}`:''}`:summary?`${summary.counted}/${summary.lines} conteos`:step>=4?'Flujo completo':`Paso ${step+1} de ${workflowSteps.length}`}</small></div></td>
           <td data-label="Estado"><span className={`audit-state state-${audit.status.toLowerCase()}`}>{statusLabel(audit.status)}</span></td>
-          <td className="audit-open-cell"><button className="secondary" disabled={openingAuditId!==null} onClick={()=>chooseAudit(audit)}>{openingAuditId===audit.id?'Abriendo...':<>Abrir flujo <ArrowRight size={15}/></>}</button></td>
+          <td className="audit-open-cell"><button className="secondary" disabled={openingAuditId!==null} onClick={()=>chooseAudit(audit)}>{openingAuditId===audit.id?'Abriendo...':<>{annulled?'Ver detalle':'Abrir flujo'} <ArrowRight size={15}/></>}</button></td>
         </tr>;
       })}
       {!visibleAudits.length&&<tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><Search size={22}/><b>No hay auditorías para mostrar.</b><span>Prueba con otro término o cambia el filtro de estado.</span></div></td></tr>}
@@ -646,6 +663,8 @@ export default function AuditOperations({
   if (tab !== 'flujo' || !selectedAudit) return null;
 
   const isClosed = isClosedAudit(selectedAudit);
+  const isAnnulled = isAnnulledAudit(selectedAudit);
+  const canCancel = !isAnnulled && (!isClosed || isAdmin);
   const evaluationPct = evaluationScores.length
     ? evaluationScores.reduce((total,item)=>total+Number(item.score||0),0) /
       evaluationScores.reduce((total,item)=>total+Number(item.max||5),0) * 100
@@ -673,12 +692,29 @@ export default function AuditOperations({
           <span><Tag size={14}/>{auditTypeLabels[selectedAudit.audit_type||'GENERAL']||selectedAudit.audit_type}</span>
         </div>
       </div>
-      <div className="audit-toolbar-actions"><button className="secondary" onClick={()=>openAudit(selectedAudit)}><RefreshCw size={16}/> Actualizar</button></div>
+      <div className="audit-toolbar-actions">
+        <button className="secondary" onClick={()=>openAudit(selectedAudit)}><RefreshCw size={16}/> Actualizar</button>
+        {canCancel&&<button type="button" className="secondary audit-cancel-button" onClick={()=>setCancelOpen(true)}
+          title={isClosed?'Solo administradores: anula una toma cerrada':'Anula esta toma si se creó por error'}><Ban size={16}/> Anular toma</button>}
+      </div>
     </div>
-    <div className="audit-stepper-wrap">
+    {isAnnulled&&<div className="audit-annulled-banner" role="status">
+      <span className="audit-annulled-icon"><Ban size={20}/></span>
+      <div>
+        <b>Toma anulada{selectedAudit.cancelled_at?` el ${new Date(selectedAudit.cancelled_at).toLocaleString('es-PE',{dateStyle:'medium',timeStyle:'short'})}`:''}{selectedAudit.cancelled_by?` por ${selectedAudit.cancelled_by}`:''}</b>
+        {selectedAudit.cancel_reason&&<p><span>Motivo:</span> {selectedAudit.cancel_reason}</p>}
+        <small>Se conserva solo para consulta: no puede continuarse y no cuenta en el Dashboard 360° ni en los reportes.</small>
+      </div>
+    </div>}
+    {cancelOpen&&<AuditCancelDialog audit={selectedAudit} closed={isClosed}
+      location={`${location?.name||'Almacén'}${sub?` · ${sub.name}`:''}`}
+      stage={statusLabel(selectedAudit.status)}
+      progress={auditLines.length?`${liveCount.counted} de ${auditLines.length} productos contados`:'Sin productos'}
+      onCancelled={auditCancelled} onClose={()=>setCancelOpen(false)}/>}
+    <div className={`audit-stepper-wrap${isAnnulled?' annulled':''}`}>
       <ol className="audit-stepper">{workflowSteps.map((label,index)=>{
-        const completed=isClosed||index<currentStep;
-        const active=!isClosed&&index===currentStep;
+        const completed=!isAnnulled&&(isClosed||index<currentStep);
+        const active=!isClosed&&!isAnnulled&&index===currentStep;
         const Icon=stepIcons[index];
         return <li key={label} className={`${completed?'completed':''} ${active?'active':''}`} aria-current={active?'step':undefined}>
           <span className="audit-step-number">{completed?<Check size={16}/>:<Icon size={16}/>}</span>
@@ -687,12 +723,12 @@ export default function AuditOperations({
       })}</ol>
       <div className="audit-stepper-meter">
         <div className="audit-stepper-progress" role="progressbar" aria-label="Avance de la auditoría" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{width:`${progress}%`}}/></div>
-        <b>{Math.round(progress)}%</b>
+        <b>{isAnnulled?'Anulada':`${Math.round(progress)}%`}</b>
       </div>
     </div>
 
     {currentStep===0&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3><p>Registra cantidades, condición y evidencia de cada producto.</p></div></div><div className="audit-toolbar-actions">
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3><p>{isAnnulled?'Conteos registrados hasta la anulación. Solo lectura.':'Registra cantidades, condición y evidencia de cada producto.'}</p></div></div><div className="audit-toolbar-actions">
         {selectedAudit.status==='EN_PROCESO'&&<>
           <button type="button" className="primary audit-quick-button" onClick={openQuickCount} disabled={completingCount||!filteredLines.length}><Zap size={16}/> Conteo rápido</button>
           <button type="button" className="secondary audit-scan-button" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
@@ -708,7 +744,7 @@ export default function AuditOperations({
       </div>}
       {evidenceNotice && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><Check size={17}/></span><strong>{evidenceNotice}</strong></div>}
       <p className="audit-count-scroll-hint">Enter en Físico pasa al siguiente producto. En tableta o teléfono usa <b>Conteo rápido</b> para llenar un producto a la vez.</p>
-      <div className="audit-stock-source"><Info size={15}/><span>Se cuentan los SKU con stock en la última base de esta ubicación. ¿Encontraste un producto sin stock en sistema? Usa <b>Agregar producto</b> o escanéalo.</span></div>
+      {!isAnnulled&&<div className="audit-stock-source"><Info size={15}/><span>Se cuentan los SKU con stock en la última base de esta ubicación. ¿Encontraste un producto sin stock en sistema? Usa <b>Agregar producto</b> o escanéalo.</span></div>}
       <div className="audit-count-legend" aria-hidden="true"><span className="exact">Conforme</span><span className="shortage">Faltante</span><span className="surplus">Excedente</span><span className="pending">Pendiente</span></div>
       {quickLineId!=null
         ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b><span>La tabla se actualiza al cerrar el conteo rápido.</span></div></div>
@@ -738,13 +774,13 @@ export default function AuditOperations({
       {evidenceLine && selectedAudit.status === 'EN_PROCESO' &&
         <AuditEvidenceForm line={evidenceLine} onUpload={uploadLineEvidence} onClose={() => setEvidenceLine(null)}/>}
       {gallery && <ProductPhotoGallery product={gallery} onClose={() => setGallery(null)}/>}
-      <div className="audit-action-footer audit-sticky-footer">
+      {!isAnnulled&&<div className="audit-action-footer audit-sticky-footer">
         <div className="audit-footer-status">
           <div className="audit-footer-figure"><b>{liveCount.counted}</b><small>de {auditLines.length}</small></div>
           <div className="audit-footer-text"><div className="audit-footer-meter" aria-hidden="true"><span style={{width:`${countedPct}%`}}/></div><span>{liveCount.pending?`${liveCount.pending} productos pendientes. Al continuar se guardarán las cantidades ingresadas.`:auditLines.length?'Conteo completo. Al continuar se guardarán las cantidades ingresadas.':'No hay productos en esta auditoría'}</span></div>
         </div>
         <button className="primary" disabled={!auditLines.length||selectedAudit.status!=='EN_PROCESO'||completingCount} onClick={completeCount}>{completingCount?'Guardando conteo...':<>Completar conteo y continuar <ArrowRight size={16}/></>}</button>
-      </div>
+      </div>}
     </section>}
 
     {currentStep===1&&<section className="audit-stage">

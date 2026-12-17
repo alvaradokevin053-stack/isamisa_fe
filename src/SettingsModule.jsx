@@ -84,7 +84,7 @@ function ProfileSection({ currentUser, setCurrentUser, modules, setError, onOpen
 
 // ---------- Seguridad ----------
 
-function SecuritySection({ currentUser, setError, signOut }) {
+function SecuritySection({ currentUser, setError, signOut, idleMinutes = 10 }) {
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -141,7 +141,7 @@ function SecuritySection({ currentUser, setError, signOut }) {
       </form>
     </SettingsCard>
 
-    <SettingsCard icon={ShieldCheck} title="Sesiones abiertas" description="Equipos donde tu cuenta está iniciada. Cada sesión dura 8 horas."
+    <SettingsCard icon={ShieldCheck} title="Sesiones abiertas" description={`Equipos donde tu cuenta está iniciada. Se cierran tras ${idleMinutes} ${idleMinutes === 1 ? 'minuto' : 'minutos'} sin actividad o al cerrar el navegador.`}
       action={others.length > 0 && <button type="button" className="secondary compact-btn" onClick={() => setConfirm('others')}><LogOut size={14}/> Cerrar las demás ({others.length})</button>}>
       {sessions == null ? <p className="settings-muted">Consultando sesiones…</p> : <ul className="settings-session-list">
         {visibleSessions.map(session => {
@@ -151,7 +151,7 @@ function SecuritySection({ currentUser, setError, signOut }) {
             <span className="settings-session-icon"><DeviceIcon size={18}/></span>
             <div>
               <b>{device.browser} en {device.system}{session.current && <em className="settings-tag ok">Esta sesión</em>}</b>
-              <small>Inició {timeAgo(session.created_at, now)} · vence a las {formatClock(session.expires_at)}</small>
+              <small>Inició {timeAgo(session.created_at, now)} · {session.current ? 'activa ahora' : `sin actividad se cierra a las ${formatClock(session.expires_at)}`}</small>
             </div>
             {session.current
               ? <button type="button" className="secondary compact-btn" onClick={signOut}><LogOut size={14}/> Salir</button>
@@ -289,7 +289,7 @@ function SystemSection({ sync, checkServer, onSynced }) {
 // ---------- Módulo ----------
 
 export default function SettingsModule({ tab, setTab, currentUser, setCurrentUser, modules, prefs, updatePrefs, sidebarCollapsed, toggleSidebar,
-  sync, checkServer, onSynced, setError, signOut, onOpenModule }) {
+  sync, checkServer, onSynced, setError, signOut, onOpenModule, idleMinutes }) {
   const isAdmin = currentUser.role === 'ADMIN';
   const tabs = [
     ['perfil', 'Mi perfil', UserRound, 'Nombre, cargo y accesos'],
@@ -310,7 +310,7 @@ export default function SettingsModule({ tab, setTab, currentUser, setCurrentUse
     </nav>
     <div className="settings-content" key={active}>
       {active === 'perfil' && <ProfileSection currentUser={currentUser} setCurrentUser={setCurrentUser} modules={modules} setError={setError} onOpenModule={onOpenModule}/>}
-      {active === 'seguridad' && <SecuritySection currentUser={currentUser} setError={setError} signOut={signOut}/>}
+      {active === 'seguridad' && <SecuritySection currentUser={currentUser} setError={setError} signOut={signOut} idleMinutes={idleMinutes}/>}
       {active === 'preferencias' && <PreferencesSection modules={modules} prefs={prefs} updatePrefs={updatePrefs}
         sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar} setError={setError}/>}
       {active === 'usuarios' && isAdmin && <UserManagement currentUser={currentUser} setCurrentUser={setCurrentUser} setError={setError}/>}

@@ -1,9 +1,10 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
-import { api, apiUpload } from './api';
+import { api, apiUpload, SESSION_EXPIRED_EVENT } from './api';
 import { CommandPalette, ModuleIllustration, Notice, shortcut, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
 import { firstName, greeting, messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
-import { ChangePasswordScreen, LoginScreen } from './AuthScreens';
+import { ChangePasswordScreen, IdleWarning, LoginScreen } from './AuthScreens';
+import { announceSignOut, clearTabSession, DEFAULT_IDLE_MINUTES, hasTabSession, markTabSession, otherTabIsSignedIn, recordActivity, useIdleTimeout, useSessionChannel } from './sessionGuard';
 import SettingsModule from './SettingsModule';
 import MasterData from './MasterData';
 import WarehouseStockList from './WarehouseStockList';
@@ -28,6 +29,8 @@ function App() {
   const [auditForm, setAuditForm] = useState({number:'',warehouse_id:'',subwarehouse_id:'',period:new Date().toISOString().slice(0,7),responsible:'',audit_type:'GENERAL',observations:''});
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [idleMinutes, setIdleMinutes] = useState(DEFAULT_IDLE_MINUTES);
+  const [loginNotice, setLoginNotice] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dashboardRefresh, setDashboardRefresh] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -82,12 +85,28 @@ function App() {
       return { ok: false, latency: null, message: error.message };
     }
   }, []);
+  // Al abrir la página: si se había cerrado (no hay marca de esta pestaña ni otra pestaña con la sesión abierta),
+  // la sesión anterior se descarta y se pide ingresar de nuevo. Recargar la página conserva la sesión.
   useEffect(() => {
     let active = true;
-    api('/api/auth/me')
-      .then(user => { if (active) setCurrentUser(user); })
-      .catch(error => { if (active && error.status !== 401) setError(`No se pudo verificar el acceso: ${error.message}`); })
-      .finally(() => { if (active) setAuthLoading(false); });
+    (async () => {
+      try {
+        if (!hasTabSession() && !(await otherTabIsSignedIn())) {
+          await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+          return;
+        }
+        const user = await api('/api/auth/me');
+        if (!active) return;
+        markTabSession();
+        startSession(user);
+      } catch (error) {
+        if (!active) return;
+        clearTabSession();
+        if (error.status !== 401) setError(`No se pudo verificar el acceso: ${error.message}`);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -172,31 +191,72 @@ function App() {
     catch(e) { setError(e.message); }
   }
 
+  function startSession(user) {
+    if (user.session_idle_minutes) setIdleMinutes(user.session_idle_minutes);
+    setLoginNotice('');
+    recordActivity();
+    setCurrentUser(user);
+  }
+  // Limpia todo lo de la sesión en esta pestaña; `notice` explica en el ingreso por qué se cerró.
+  function endSession(notice = '') {
+    clearTabSession();
+    setCurrentUser(null);
+    setWelcomeNote('');
+    setPrefs({});
+    setLastSync(null);
+    setSettingsTab('perfil');
+    setSection('Dashboard 360°');
+    setWarehouses([]);
+    setProducts([]);
+    setAudits([]);
+    setSelectedAudit(null);
+    setAuditLines([]);
+    setAuditSummary(null);
+    setPaletteOpen(false);
+    setMenuOpen(false);
+    setError('');
+    setLoginNotice(notice);
+  }
   async function signOut() {
     try {
       await api('/api/auth/logout', { method: 'POST' });
-      setCurrentUser(null);
-      setWelcomeNote('');
-      setPrefs({});
-      setLastSync(null);
-      setSettingsTab('perfil');
-      setSection('Dashboard 360°');
-      setWarehouses([]);
-      setProducts([]);
-      setAudits([]);
-      setError('');
+      announceSignOut('manual');
+      endSession();
     } catch (logoutError) {
       setError(`No se pudo cerrar la sesión: ${logoutError.message}`);
     }
   }
+  const idleNotice = `Tu sesión se cerró tras ${idleMinutes} ${idleMinutes === 1 ? 'minuto' : 'minutos'} sin actividad. Ingresa nuevamente para continuar.`;
+  async function expireForInactivity() {
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    announceSignOut('idle');
+    endSession(idleNotice);
+  }
+  const signedIn = Boolean(currentUser);
+  const [idleSeconds, stayConnected] = useIdleTimeout(signedIn, idleMinutes, expireForInactivity);
+  // Otra pestaña cerró la sesión: esta también vuelve al ingreso.
+  useSessionChannel(signedIn, reason => endSession(reason === 'idle' ? idleNotice : 'La sesión se cerró en otra pestaña. Ingresa nuevamente.'));
+  // El servidor rechazó la sesión (venció o se cerró desde otro equipo).
+  const endSessionRef = useRef(endSession);
+  endSessionRef.current = endSession;
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    const expired = () => endSessionRef.current('Tu sesión expiró o se cerró desde otro equipo. Ingresa nuevamente.');
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  }, [signedIn]);
+  const idleDialog = idleSeconds != null && <IdleWarning seconds={idleSeconds} onStay={stayConnected} onLeave={signOut}/>;
 
   if (authLoading) return <main className="auth-page"><div className="auth-loading">Verificando acceso…</div></main>;
   const welcomeText = user => {
     const count = user.role === 'ADMIN' ? modules.length : modules.filter(module => module.key === 'settings' || user.permissions?.includes(module.key)).length;
     return `Tienes acceso a ${count} ${count === 1 ? 'módulo' : 'módulos'}. Pulsa ${shortcut('K')} para saltar entre ellos o ${shortcut('B')} para contraer el menú.`;
   };
-  if (!currentUser) return <LoginScreen onLogin={user => { setCurrentUser(user); setError(''); if (!user.must_change_password) setWelcomeNote(welcomeText(user)); }}/>;
-  if (currentUser.must_change_password) return <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(user); setWelcomeNote(welcomeText(user)); }}/>;
+  if (!currentUser) return <LoginScreen notice={loginNotice} onLogin={user => { markTabSession(); startSession(user); setError(''); if (!user.must_change_password) setWelcomeNote(welcomeText(user)); }}/>;
+  if (currentUser.must_change_password) return <>
+    <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(current => ({ ...current, ...user })); setWelcomeNote(welcomeText(user)); }}/>
+    {idleDialog}
+  </>;
 
   const visibleNav = nav.filter(([, , module]) => module === 'settings' || hasAccess(module));
   const visibleModules = modules.filter(module => visibleNav.some(([label]) => label === module.label));
@@ -226,19 +286,20 @@ function App() {
       <div className="notice-stack" aria-live="polite">
         {error ? <Notice message={error} tone={tone} onClose={closeError}/> : welcomeNote ? <Notice message={welcomeNote} tone="info" title={`${greeting()}, ${firstName(currentUser)}`} onClose={closeWelcome}/> : null}
       </div>
+      {idleDialog}
       <CommandPalette open={paletteOpen} items={paletteItems} actions={paletteActions} onClose={() => setPaletteOpen(false)}/>
       <div className="content">
 <div className="module-enter" key={section}>
         {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} onSynced={markSynced} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
-        {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm}/></Suspense>}
+        {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm} isAdmin={currentUser.role==='ADMIN'}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
         {section==='Recepciones' && <section className="panel module-empty-state"><ModuleIllustration kind="truck" size={230}/><div><span className="soon-chip">Próximamente</span><h2>Recepciones de mercancía</h2><p>Aquí registrarás cada ingreso a los almacenes: guía, proveedor, productos recibidos y diferencias contra la orden. Este módulo aún no guarda operaciones en la base de datos.</p><ul className="feature-list"><li><PackageCheck size={16}/> Ingreso por guía y proveedor</li><li><CheckCircle2 size={16}/> Verificación contra la orden de compra</li><li><Warehouse size={16}/> Ubicación directa en almacén o subalmacén</li></ul></div></section>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
         {section==='Configuración' && <SettingsModule tab={settingsTab} setTab={setSettingsTab} currentUser={currentUser} setCurrentUser={setCurrentUser}
           modules={visibleModules} prefs={prefs} updatePrefs={updatePrefs} sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar}
-          sync={sync} checkServer={checkServer} onSynced={markSynced} setError={setError} signOut={signOut} onOpenModule={goTo}/>}
+          sync={sync} checkServer={checkServer} onSynced={markSynced} setError={setError} signOut={signOut} onOpenModule={goTo} idleMinutes={idleMinutes}/>}
       </div>
       </div>
       <footer>GRUPO ISAMISA · Sistema Integral de Gestión de Inventarios <span>Entorno de desarrollo</span></footer>

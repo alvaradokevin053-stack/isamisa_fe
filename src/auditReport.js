@@ -41,6 +41,10 @@ export function isClosedAudit(audit) {
   return audit?.status === 'CERRADO' || audit?.status === 'CERRADA';
 }
 
+export function isAnnulledAudit(audit) {
+  return audit?.status === 'ANULADO';
+}
+
 export function formatAuditDate(value) {
   if (!value) return '—';
   const date = new Date(/[zZ]|[+-]\d{2}:\d{2}$/.test(value) ? value : value + 'Z');

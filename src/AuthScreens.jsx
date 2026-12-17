@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { LockKeyhole, LogIn } from 'lucide-react';
+import { Clock3, LockKeyhole, LogIn, LogOut } from 'lucide-react';
 import { api } from './api';
+import { SettingsDialog } from './settingsUi';
 
 function AuthBrand() {
   return <div className="auth-brand">
@@ -9,7 +10,7 @@ function AuthBrand() {
   </div>;
 }
 
-export function LoginScreen({ onLogin }) {
+export function LoginScreen({ onLogin, notice = '' }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -36,6 +37,7 @@ export function LoginScreen({ onLogin }) {
       <AuthBrand/>
       <div className="auth-heading"><span>Acceso seguro</span><h1>Bienvenido</h1><p>Ingresa tus credenciales para continuar.</p></div>
       <form className="auth-form" onSubmit={submit}>
+        {notice && !error && <div className="auth-notice" role="status"><Clock3 size={16}/><span>{notice}</span></div>}
         <label className="field"><span>Usuario</span><input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus/></label>
         <label className="field"><span>Contraseña</span><input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required/></label>
         {error && <div className="auth-error" role="alert">{error}</div>}
@@ -86,4 +88,20 @@ export function ChangePasswordScreen({ user, onComplete }) {
       </form>
     </section>
   </main>;
+}
+
+// Aviso del último minuto antes de cerrar la sesión por inactividad.
+export function IdleWarning({ seconds, onStay, onLeave }) {
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return <SettingsDialog title="¿Sigues ahí?" onClose={onStay}
+    description="Por seguridad, la sesión se cierra cuando no hay actividad."
+    footer={<>
+      <button type="button" className="secondary" onClick={onLeave}><LogOut size={16}/> Cerrar sesión</button>
+      <button type="button" className="primary" autoFocus onClick={onStay}>Seguir conectado</button>
+    </>}>
+    <div className="idle-warning">
+      <span className="idle-warning-clock" aria-hidden="true"><Clock3 size={22}/></span>
+      <p role="timer" aria-live="off">Tu sesión se cerrará en <b>{clock}</b>. Lo que ya guardaste no se pierde.</p>
+    </div>
+  </SettingsDialog>;
 }

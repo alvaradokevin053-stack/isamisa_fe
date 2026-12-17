@@ -75,6 +75,6 @@ export function messageTone(text) {
   if (!value) return null;
   if (/^(aún no|especifica|ingresa|selecciona|guarda o cancela|la confirmación)/i.test(value)) return 'warning';
   if (/no se pudo|error|fall[óo]|inválid|denegad|no autorizado/i.test(value)) return 'error';
-  if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|(des)?activad[oa])/i.test(value)) return 'success';
+  if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|anulad[oa]|(des)?activad[oa])/i.test(value)) return 'success';
   return 'error';
 }
