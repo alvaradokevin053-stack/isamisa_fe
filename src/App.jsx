@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { LayoutDashboard, Database, Warehouse, ClipboardCheck, PackageCheck, QrCode, FileChartColumn, Settings, Menu, Search, Plus, RefreshCw, AlertCircle, Download, Boxes, LogOut } from 'lucide-react';
+import { AlertCircle, Boxes, ClipboardCheck, Database, Download, FileChartColumn, LayoutDashboard, LogOut, Menu, PackageCheck, PanelLeftClose, PanelLeftOpen, Plus, QrCode, RefreshCw, Search, Settings, Warehouse } from 'lucide-react';
 import { api, apiUpload } from './api';
 import { ChangePasswordScreen, LoginScreen } from './AuthScreens';
 import UserManagement from './UserManagement';
 import MasterData from './MasterData';
 import WarehouseStockList from './WarehouseStockList';
+const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
 
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
@@ -30,6 +31,8 @@ function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [welcome, setWelcome] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [dashboardRefresh, setDashboardRefresh] = useState(0);
 
   function hasAccess(module) {
     return currentUser?.role === 'ADMIN' || currentUser?.permissions?.includes(module);
@@ -41,9 +44,9 @@ function App() {
     try {
       const sectionModule = nav.find(([label])=>label===section)?.[2];
       const canLoadSection = sectionModule && hasAccess(sectionModule);
-      const needsWarehouses = canLoadSection && ['dashboard','master_data','warehouses','audits','labels','reports'].includes(sectionModule);
+      const needsWarehouses = canLoadSection && ['master_data','warehouses','audits','labels','reports'].includes(sectionModule);
       const needsProducts = canLoadSection && ['master_data','audits','labels'].includes(sectionModule);
-      const needsAudits = canLoadSection && ['dashboard','audits'].includes(sectionModule);
+      const needsAudits = canLoadSection && sectionModule === 'audits';
       const [w,p,a] = await Promise.all([
         needsWarehouses ? api('/api/warehouses') : Promise.resolve(null),
         needsProducts ? api('/api/products') : Promise.resolve(null),
@@ -76,6 +79,14 @@ function App() {
 
   async function uploadFile(path, file) { const fd=new FormData(); fd.append('file',file); return apiUpload(path,fd); }
   async function openAudit(a) { try { const [l,s]=await Promise.all([api(`/api/audits/${a.id}/lines`),api(`/api/audits/${a.id}/summary`)]);setSelectedAudit({...a,closed_at:a.closed_at||s.closed_at});setAuditLines(l);setAuditSummary(s);return l;}catch(e){setError(e.message);return false} }
+  async function openDashboardAudit(row) {
+    const registered = await api('/api/audits').catch(error => {setError(error.message);return [];});
+    const audit = registered.find(item => item.id === row.id);
+    if (audit && await openAudit(audit)) {
+      setAuditTab('flujo');
+      setSection('Toma de inventario');
+    }
+  }
   async function countLine(line,qty,reason,notes,condition='NORMAL',location_code='',aisle='',shelf='',count_confirmed=false,lot='') { const physicalQty=Number(qty);if(qty===''||qty==null||!Number.isFinite(physicalQty)||physicalQty<0){setError('Ingresa un conteo físico válido.');return false;}const difference=physicalQty-Number(line.system_qty);const automaticReason=difference<0?'FALTANTE':difference>0?'SOBRANTE':'';try{await api(`/api/audit-lines/${line.id}`,{method:'PUT',body:JSON.stringify({physical_qty:physicalQty,reason:reason||automaticReason,notes,condition,location_code,lot,aisle:'',shelf:'',count_confirmed})});setError(count_confirmed?'Conformidad guardada.':'Conteo guardado.');await openAudit(selectedAudit);return true;}catch(e){setError(e.message);return false} }
   async function submit(path, body, reset) {
     setError('');
@@ -104,22 +115,31 @@ function App() {
 
   const visibleNav = nav.filter(([, , module]) => module === 'settings' || hasAccess(module));
   const pageTitle = section;
-  return <div className="shell">
+  const apiStatus = error ? 'offline' : loading ? 'checking' : 'online';
+  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
     <aside className={`sidebar ${menuOpen?'open':''}`}>
-      <div className="brand"><img className="brand-logo" src="/grupo-isamisa-logo.png" alt="Grupo Isamisa"/><div className="brand-text"><b>GRUPO ISAMISA</b><small>GESTIÓN INTEGRAL</small></div></div>
-      <div className="nav-caption">MENÚ PRINCIPAL</div>
-      {visibleNav.map(([label,Icon])=><button key={label} className={`nav-item ${section===label?'selected':''}`} onClick={()=>{setSection(label);if(label==='Toma de inventario')setAuditTab('inicio');setMenuOpen(false)}}><Icon size={18}/><span>{label}</span></button>)}
-      <div className="sidebar-bottom"><span className="online-dot"/> Plataforma de gestión<br/><small>Versión inicial 0.1.0</small></div>
+      <div className="brand"><img className="brand-logo" src="/grupo-isamisa-logo.png" alt="Grupo Isamisa"/></div>
+      <nav className="sidebar-nav" aria-label="Menú principal">
+        {visibleNav.map(([label,Icon])=><button key={label} className={`nav-item ${section===label?'selected':''}`} aria-label={label} title={sidebarCollapsed?label:undefined} aria-current={section===label?'page':undefined} onClick={()=>{setSection(label);if(label==='Toma de inventario')setAuditTab('inicio');setMenuOpen(false)}}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>)}
+      </nav>
+      <div className="sidebar-bottom"><button className="sidebar-toggle" type="button" aria-label={sidebarCollapsed?'Expandir menú':'Contraer menú'} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(value=>!value)}>{sidebarCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}<span>Contraer menú</span></button></div>
     </aside>
     <main className="main">
       <header className="topbar">
-        <button className="icon-button mobile-menu" onClick={()=>setMenuOpen(!menuOpen)}><Menu/></button>
-        <div><div className="eyebrow">SISTEMA INTEGRAL DE CONTROL LOGÍSTICO</div><h1>{pageTitle}</h1></div>
-        <div className="top-actions">{welcome && <span className="welcome-user">Bienvenido, {currentUser.display_name}</span>}<span className="status"><i style={{background:error?'#d94848':'#36bf86'}}/> API {error?'desconectada':loading?'verificando':'conectada'}</span><button className="icon-button" onClick={refresh} title="Actualizar"><RefreshCw size={18}/></button><button className="icon-button" onClick={signOut} title="Cerrar sesión"><LogOut size={18}/></button></div>
+        <div className="topbar-heading">
+          <button className="icon-button mobile-menu" aria-label="Menú principal" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}><Menu size={20}/></button>
+          <div><div className="eyebrow">Sistema de control logístico</div><h1>{pageTitle}</h1></div>
+        </div>
+        <div className="top-actions">
+          {welcome && <span className="welcome-user">Bienvenido, {currentUser.display_name}</span>}
+          <span className="status" data-status={apiStatus}><i aria-hidden="true"/> API {error?'desconectada':loading?'verificando':'conectada'}</span>
+          <button className="icon-button" onClick={()=>section==='Dashboard 360°'?setDashboardRefresh(value=>value+1):refresh()} title="Actualizar" aria-label="Actualizar"><RefreshCw size={18}/></button>
+          <button className="icon-button" onClick={signOut} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={18}/></button>
+        </div>
       </header>
       <div className="content">
         {error && <div className="alert"><AlertCircle size={18}/>{error}</div>}
-        {section==='Dashboard 360°' && hasAccess('dashboard') && <Dashboard warehouses={warehouses} audits={audits} loading={loading} setError={setError}/>}
+        {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm}/></Suspense>}
@@ -178,50 +198,6 @@ function WarehouseModule({warehouses,refresh,setError}) {
   </section>;
 }
 
-function Dashboard({warehouses,audits,loading,setError}) {
-  const [selectedWarehouse,setSelectedWarehouse]=useState('all');
-  const [selectedPeriod,setSelectedPeriod]=useState('all');
-  const [summaries,setSummaries]=useState([]);
-  const [analysis,setAnalysis]=useState({top_shortages:[],top_surpluses:[],family_summary:[],factory_failures:[],valuation_by_currency:[],eri_by_quantity:[],eri_by_location:[],eri_by_lot:[]});
-  useEffect(()=>{let live=true;api('/api/audits/summaries').then(rows=>{if(!live)return;const byAudit=new Map(rows.map(row=>[row.audit_id,row]));setSummaries(audits.map(a=>({audit:a,...(byAudit.get(a.id)||{lines:0,counted:0,perfect_lines:0,pending:0,shortage_lines:0,surplus_lines:0,factory_failure_lines:0})}))) }).catch(e=>{if(live)setError(`No se pudieron cargar los resúmenes de auditoría: ${e.message}`)});return()=>{live=false}},[audits,setError]);
-  useEffect(()=>{let live=true;const params=new URLSearchParams();if(selectedWarehouse!=='all')params.set('warehouse_id',selectedWarehouse);if(selectedPeriod!=='all')params.set('period',selectedPeriod);const url='/api/dashboard/analysis'+(params.size?'?'+params.toString():'');api(url).then(v=>{if(live)setAnalysis(v)}).catch(e=>{if(live)setError(`No se pudo cargar el análisis valorizado: ${e.message}`)});return()=>{live=false}},[selectedWarehouse,selectedPeriod,setError]);
-  const periods=[...new Set(audits.map(a=>a.period).filter(Boolean))].sort().reverse();
-  const filtered=summaries.filter(x=>(selectedWarehouse==='all'||String(x.audit.warehouse_id)===String(selectedWarehouse))&&(selectedPeriod==='all'||String(x.audit.period)===String(selectedPeriod)));
-  const counted=filtered.reduce((a,x)=>a+(x.counted||0),0),perfect=filtered.reduce((a,x)=>a+(x.perfect_lines||0),0),pending=filtered.reduce((a,x)=>a+(x.pending||0),0);
-  const eri=counted?perfect/counted*100:0;
-  const historyByPeriod={};summaries.filter(x=>selectedWarehouse==='all'||String(x.audit.warehouse_id)===String(selectedWarehouse)).forEach(x=>{const p=x.audit.period||'Sin periodo';historyByPeriod[p]??={counted:0,perfect:0};historyByPeriod[p].counted+=x.counted||0;historyByPeriod[p].perfect+=x.perfect_lines||0});
-  const eriHistory=Object.entries(historyByPeriod).sort((a,b)=>a[0].localeCompare(b[0])).slice(-8).map(([period,v])=>({period,eri:v.counted?v.perfect/v.counted*100:0}));
-  const shortageLines=filtered.reduce((a,x)=>a+(x.shortage_lines||0),0),surplusLines=filtered.reduce((a,x)=>a+(x.surplus_lines||0),0),factoryLines=filtered.reduce((a,x)=>a+(x.factory_failure_lines||0),0);
-  const shortagePct=counted?shortageLines/counted*100:0,surplusPct=counted?surplusLines/counted*100:0,factoryPct=counted?factoryLines/counted*100:0;
-  const valuationByCurrency=analysis.valuation_by_currency||[];
-  const money=(v,currency='PEN')=>`${({PEN:'S/',USD:'US$',EUR:'€'})[currency]||currency} ${Number(v||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-  const valuationValues=field=>{const rows=valuationByCurrency.filter(x=>x.lines>0);return rows.length?rows.map(x=>money(x[field],x.currency)):[money(0)]};
-  const netValues=()=>{const rows=valuationByCurrency.filter(x=>x.lines>0);return rows.length?rows.map(x=>money(Number(x.shortage_value||0)-Number(x.surplus_value||0),x.currency)):[money(0)]};
-  const familyData=(analysis.family_summary||[]).slice().sort((a,b)=>(Number(b.shortage_value||0)+Number(b.surplus_value||0))-(Number(a.shortage_value||0)+Number(a.surplus_value||0))).slice(0,5);
-  const maxFamily=Math.max(1,...familyData.flatMap(x=>[Number(x.shortage_value||0),Number(x.surplus_value||0)]));
-  const pie=[{label:'Líneas perfectas',value:perfect,color:'#16815d'},{label:'Con diferencia',value:Math.max(0,counted-perfect),color:'#f2b400'},{label:'Pendientes',value:pending,color:'#94a3b8'}];const pieTotal=pie.reduce((a,x)=>a+x.value,0)||1;
-  const top=[...(analysis.top_shortages||[]).map(x=>({...x,kind:'Faltante',signedValue:-Math.abs(Number(x.value||0))})),...(analysis.top_surpluses||[]).map(x=>({...x,kind:'Excedente',signedValue:Math.abs(Number(x.value||0))}))].sort((a,b)=>Math.abs(b.signedValue)-Math.abs(a.signedValue)).slice(0,5);
-  return <>
-    <div className="dash-intro compact-intro"><div><h2>Control de inventarios</h2></div><div className="dashboard-filters"><div className="warehouse-filter"><label htmlFor="warehouse-filter">Almacén</label><select id="warehouse-filter" value={selectedWarehouse} onChange={e=>setSelectedWarehouse(e.target.value)}><option value="all">Todos los almacenes</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></div><div className="warehouse-filter"><label htmlFor="period-filter">Periodo</label><select id="period-filter" value={selectedPeriod} onChange={e=>setSelectedPeriod(e.target.value)}><option value="all">Todos los periodos</option>{periods.map(p=><option key={p} value={p}>{p}</option>)}</select></div></div></div>
-    <div className="valuation-kpis compact-valuation-kpis">
-      <div className="value-card eri-card"><span>ERI · Exactitud del inventario</span><strong>{loading?'—':`${eri.toFixed(2)}%`}</strong><div className="eri-progress"><div style={{width:`${Math.max(0,Math.min(100,eri))}%`}}/></div><small>{perfect} líneas exactas de {counted} contadas</small></div>
-      {[{label:'Valor sistema',values:valuationValues('system_value'),cls:'value-blue'},{label:'Valor inventariado',values:valuationValues('physical_value'),cls:'value-blue'},{label:'Faltantes',values:valuationValues('shortage_value'),pct:`${shortagePct.toFixed(2)}%`,cls:'value-red'},{label:'Excedentes',values:valuationValues('surplus_value'),pct:`${surplusPct.toFixed(2)}%`,cls:'value-green'},{label:'Desviación neta',values:netValues(),pct:`${counted?((shortageLines-surplusLines)/counted*100).toFixed(2):'0.00'}%`,cls:'value-neutral'}].map(c=><div className={`value-card ${c.cls}`} key={c.label}><span>{c.label}</span><strong>{loading?'—':c.values.map((value,index)=><span className="value-amount" key={`${c.label}-${index}`}>{value}</span>)}</strong>{c.pct&&<small>{c.pct} del inventario contado</small>}</div>)}
-    </div>
-    <div className="compact-analysis-grid">
-      <section className="panel compact-chart-panel"><PanelTitle title="Faltantes y excedentes por familia"/><div className="family-bars">{familyData.length?familyData.map((f,i)=><div className="family-bar-row" key={i}><label>{f.family||'Sin familia'} · {f.currency||'PEN'}</label><div className="family-bar-stack"><div className="family-bar shortage-bar" style={{width:`${Number(f.shortage_value||0)/maxFamily*100}%`}} title={money(f.shortage_value,f.currency)}></div><div className="family-bar surplus-bar" style={{width:`${Number(f.surplus_value||0)/maxFamily*100}%`}} title={money(f.surplus_value,f.currency)}></div></div><div className="family-bar-values"><span className="short-text">{money(f.shortage_value,f.currency)}</span><span className="surplus-text">{money(f.surplus_value,f.currency)}</span></div></div>):<div className="chart-empty">Sin diferencias valorizadas para el filtro.</div>}<div className="chart-legend"><span><i className="legend-red"/>Faltantes</span><span><i className="legend-green"/>Excedentes</span></div></div></section>
-      <section className="panel compact-chart-panel"><PanelTitle title="Exactitud del conteo"/><div className="donut-area compact-donut-area"><div className="donut compact-donut" style={{background:`conic-gradient(#16815d 0 ${perfect/pieTotal*100}%, #f2b400 ${perfect/pieTotal*100}% ${(perfect+Math.max(0,counted-perfect))/pieTotal*100}%, #94a3b8 ${(perfect+Math.max(0,counted-perfect))/pieTotal*100}% 100%)`}}><div><strong>{counted+pending}</strong><span>Líneas</span></div></div><div className="donut-legend compact-legend">{pie.map(p=><div key={p.label}><i style={{background:p.color}}/><span>{p.label}</span><b>{p.value}</b></div>)}</div></div><div className="factory-mini"><span>Fallas de fábrica</span><strong>{factoryLines} líneas · {factoryPct.toFixed(2)}%</strong><small>{(analysis.factory_failures||[]).length} productos identificados</small></div></section>
-    </div>
-    <section className="panel eri-history-panel"><PanelTitle title="Evolución histórica del ERI"/><div className="eri-history">{eriHistory.length?eriHistory.map((h,i)=><div className="eri-history-item" key={h.period}><div className="eri-history-value">{h.eri.toFixed(1)}%</div><div className="eri-history-bar-wrap"><div className="eri-history-bar" style={{height:`${Math.max(4,h.eri)}%`}}/></div><small>{h.period}</small></div>):<div className="chart-empty">Sin periodos históricos registrados.</div>}</div></section>
-    <div className="compact-analysis-grid">
-      <section className="panel compact-chart-panel"><PanelTitle title="ERI por cantidad"/><DataTable headers={['Cantidad','Contados','Exactos','ERI']} rows={(analysis.eri_by_quantity||[]).map(x=>[x.bucket,x.counted,x.exact,`${Number(x.eri||0).toFixed(2)}%`])}/></section>
-      <section className="panel compact-chart-panel"><PanelTitle title="ERI por ubicación y lote"/><DataTable headers={['Dimensión','Valor','Contados','ERI']} rows={[
-        ...(analysis.eri_by_location||[]).map(x=>['Ubicación',x.location,x.counted,`${Number(x.eri||0).toFixed(2)}%`]),
-        ...(analysis.eri_by_lot||[]).map(x=>['Lote',x.lot,x.counted,`${Number(x.eri||0).toFixed(2)}%`])
-      ]}/></section>
-    </div>
-    <section className="panel compact-top-panel"><PanelTitle title="Top 5 · Desviaciones valorizadas"/><DataTable headers={['Código','Producto','Tipo','Unidades','Impacto']} rows={top.map(x=>[x.code,x.description,x.kind,Number(x.units||0).toLocaleString('es-PE'),<span className={x.kind==='Faltante'?'short-text':'surplus-text'}>{money(x.value,x.currency)}</span>])}/></section>
-  </>;
-}
 function ReportsModule({warehouses,setError}) {
  const [warehouse,setWarehouse]=useState(''),[period,setPeriod]=useState(''),[data,setData]=useState(null),[busy,setBusy]=useState(false);
  async function run(){setBusy(true);try{const qs=new URLSearchParams();if(warehouse)qs.set('warehouse_id',warehouse);if(period)qs.set('period',period);setData(await api(`/api/dashboard/analysis?${qs.toString()}`));}catch(e){setError(e.message)}finally{setBusy(false)}}
