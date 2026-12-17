@@ -1,6 +1,8 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { AlertCircle, Boxes, ClipboardCheck, Database, Download, FileChartColumn, LayoutDashboard, LogOut, Menu, PackageCheck, PanelLeftClose, PanelLeftOpen, Plus, QrCode, RefreshCw, Search, Settings, Warehouse } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, Network, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Server, Settings, ShieldCheck, Warehouse } from 'lucide-react';
 import { api, apiUpload } from './api';
+import { CommandPalette, ModuleIllustration, Notice, shortcut, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
+import { firstName, greeting, messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
 import { ChangePasswordScreen, LoginScreen } from './AuthScreens';
 import UserManagement from './UserManagement';
 import MasterData from './MasterData';
@@ -10,11 +12,7 @@ const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
 
-const nav = [
-  ['Dashboard 360°', LayoutDashboard, 'dashboard'], ['Data maestras', Database, 'master_data'], ['Almacenes', Warehouse, 'warehouses'],
-  ['Toma de inventario', ClipboardCheck, 'audits'], ['Recepciones', PackageCheck, 'receipts'], ['Etiquetas QR', QrCode, 'labels'],
-  ['Reportes e históricos', FileChartColumn, 'reports'], ['Configuración', Settings, 'settings']
-];
+const nav = modules.map(module => [module.label, module.icon, module.key]);
 function App() {
   const [section, setSection] = useState('Dashboard 360°');
   const [auditTab, setAuditTab] = useState('inicio');
@@ -30,9 +28,12 @@ function App() {
   const [auditForm, setAuditForm] = useState({number:'',warehouse_id:'',subwarehouse_id:'',period:new Date().toISOString().slice(0,7),responsible:'',audit_type:'GENERAL',observations:''});
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [welcome, setWelcome] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dashboardRefresh, setDashboardRefresh] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [welcomeNote, setWelcomeNote] = useState('');
+  useRipple();
+  useSpotlight();
 
   function hasAccess(module) {
     return currentUser?.role === 'ADMIN' || currentUser?.permissions?.includes(module);
@@ -69,6 +70,30 @@ function App() {
   useEffect(() => {
     if (currentUser && !currentUser.must_change_password) refresh();
   }, [currentUser?.id, currentUser?.must_change_password, section]);
+  // Cada usuario conserva en este navegador su menú contraído o expandido y el último módulo que abrió.
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const prefs = readPrefs(currentUser);
+    setSidebarCollapsed(Boolean(prefs.collapsed));
+    if (prefs.section && nav.some(([label]) => label === prefs.section)) setSection(prefs.section);
+  }, [currentUser?.id]);
+  useEffect(() => { if (currentUser?.id) writePrefs(currentUser, { section }); }, [currentUser?.id, section]);
+  const toggleSidebar = useCallback(() => setSidebarCollapsed(value => {
+    if (currentUser?.id) writePrefs(currentUser, { collapsed: !value });
+    return !value;
+  }), [currentUser?.id]);
+  useEffect(() => {
+    function keys(event) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') { event.preventDefault(); setPaletteOpen(value => !value); }
+      else if (key === 'b' && window.matchMedia('(min-width: 901px)').matches) { event.preventDefault(); toggleSidebar(); }
+    }
+    document.addEventListener('keydown', keys);
+    return () => document.removeEventListener('keydown', keys);
+  }, [toggleSidebar]);
+  const closeError = useCallback(() => setError(''), []);
+  const closeWelcome = useCallback(() => setWelcomeNote(''), []);
   useEffect(() => {
     if (!currentUser || currentUser.must_change_password) return;
     const available = nav.find(([label, , module]) => module === 'settings' || hasAccess(module));
@@ -98,7 +123,7 @@ function App() {
     try {
       await api('/api/auth/logout', { method: 'POST' });
       setCurrentUser(null);
-      setWelcome(false);
+      setWelcomeNote('');
       setSection('Dashboard 360°');
       setWarehouses([]);
       setProducts([]);
@@ -110,43 +135,49 @@ function App() {
   }
 
   if (authLoading) return <main className="auth-page"><div className="auth-loading">Verificando acceso…</div></main>;
-  if (!currentUser) return <LoginScreen onLogin={user => { setCurrentUser(user); setWelcome(true); setError(''); }}/>;
-  if (currentUser.must_change_password) return <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(user); setWelcome(true); }}/>;
+  const welcomeText = user => {
+    const count = user.role === 'ADMIN' ? modules.length : modules.filter(module => module.key === 'settings' || user.permissions?.includes(module.key)).length;
+    return `Tienes acceso a ${count} ${count === 1 ? 'módulo' : 'módulos'}. Pulsa ${shortcut('K')} para saltar entre ellos o ${shortcut('B')} para contraer el menú.`;
+  };
+  if (!currentUser) return <LoginScreen onLogin={user => { setCurrentUser(user); setError(''); if (!user.must_change_password) setWelcomeNote(welcomeText(user)); }}/>;
+  if (currentUser.must_change_password) return <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(user); setWelcomeNote(welcomeText(user)); }}/>;
 
   const visibleNav = nav.filter(([, , module]) => module === 'settings' || hasAccess(module));
-  const pageTitle = section;
-  const apiStatus = error ? 'offline' : loading ? 'checking' : 'online';
-  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}`}>
-    <aside className={`sidebar ${menuOpen?'open':''}`}>
-      <div className="brand"><img className="brand-logo" src="/grupo-isamisa-logo.png" alt="Grupo Isamisa"/></div>
-      <nav className="sidebar-nav" aria-label="Menú principal">
-        {visibleNav.map(([label,Icon])=><button key={label} className={`nav-item ${section===label?'selected':''}`} aria-label={label} title={sidebarCollapsed?label:undefined} aria-current={section===label?'page':undefined} onClick={()=>{setSection(label);if(label==='Toma de inventario')setAuditTab('inicio');setMenuOpen(false)}}><Icon size={18} aria-hidden="true"/><span>{label}</span></button>)}
-      </nav>
-      <div className="sidebar-bottom"><button className="sidebar-toggle" type="button" aria-label={sidebarCollapsed?'Expandir menú':'Contraer menú'} aria-expanded={!sidebarCollapsed} onClick={()=>setSidebarCollapsed(value=>!value)}>{sidebarCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}<span>Contraer menú</span></button></div>
-    </aside>
+  const visibleModules = modules.filter(module => visibleNav.some(([label]) => label === module.label));
+  const activeModule = moduleByLabel(section);
+  const offline = /no se pudo conectar con la api|failed to fetch|networkerror/i.test(error);
+  const apiStatus = offline ? 'offline' : loading ? 'checking' : 'online';
+  const tone = messageTone(error);
+  const goTo = label => { setSection(label); if (label === 'Toma de inventario') setAuditTab('inicio'); setMenuOpen(false); };
+  const refreshCurrent = () => section === 'Dashboard 360°' ? setDashboardRefresh(value => value + 1) : refresh();
+  const paletteItems = visibleModules.map(module => ({ ...module, current: module.label === section, run: () => goTo(module.label) }));
+  const paletteActions = [
+    { label: sidebarCollapsed ? 'Expandir el menú lateral' : 'Contraer el menú lateral', description: `Atajo ${shortcut('B')}`, icon: PanelLeftClose, run: toggleSidebar },
+    { label: 'Actualizar datos', description: `Vuelve a consultar ${section}`, icon: RefreshCw, run: refreshCurrent },
+    { label: 'Mi cuenta y contraseña', description: 'Configuración de tu usuario', icon: Settings, run: () => goTo('Configuración') },
+    { label: 'Cerrar sesión', description: 'Salir del sistema en este navegador', icon: LogOut, run: signOut },
+  ];
+  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}`} data-module={activeModule.key} style={moduleStyle(activeModule)}>
+    <Sidebar items={visibleModules} section={section} onSelect={goTo} collapsed={sidebarCollapsed} onToggle={toggleSidebar}
+      open={menuOpen} onClose={() => setMenuOpen(false)} user={currentUser} onAccount={() => goTo('Configuración')} onSignOut={signOut}/>
     <main className="main">
-      <header className="topbar">
-        <div className="topbar-heading">
-          <button className="icon-button mobile-menu" aria-label="Menú principal" aria-expanded={menuOpen} onClick={()=>setMenuOpen(!menuOpen)}><Menu size={20}/></button>
-          <div><div className="eyebrow">Sistema de control logístico</div><h1>{pageTitle}</h1></div>
-        </div>
-        <div className="top-actions">
-          {welcome && <span className="welcome-user">Bienvenido, {currentUser.display_name}</span>}
-          <span className="status" data-status={apiStatus}><i aria-hidden="true"/> API {error?'desconectada':loading?'verificando':'conectada'}</span>
-          <button className="icon-button" onClick={()=>section==='Dashboard 360°'?setDashboardRefresh(value=>value+1):refresh()} title="Actualizar" aria-label="Actualizar"><RefreshCw size={18}/></button>
-          <button className="icon-button" onClick={signOut} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={18}/></button>
-        </div>
-      </header>
+      <Topbar module={activeModule} user={currentUser} apiStatus={apiStatus} loading={loading} onRefresh={refreshCurrent}
+        onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} onSignOut={signOut} onPalette={() => setPaletteOpen(true)}/>
+      <div className="notice-stack" aria-live="polite">
+        {error ? <Notice message={error} tone={tone} onClose={closeError}/> : welcomeNote ? <Notice message={welcomeNote} tone="info" title={`${greeting()}, ${firstName(currentUser)}`} onClose={closeWelcome}/> : null}
+      </div>
+      <CommandPalette open={paletteOpen} items={paletteItems} actions={paletteActions} onClose={() => setPaletteOpen(false)}/>
       <div className="content">
-        {error && <div className="alert"><AlertCircle size={18}/>{error}</div>}
+<div className="module-enter" key={section}>
         {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
-        {section==='Recepciones' && <section className="panel module-compact"><PanelTitle title="Recepciones" subtitle="Registro de ingreso de mercancía"/><div className="module-status"><PackageCheck size={28}/><div><b>Registro de recepciones pendiente de integración</b><small>Este módulo aún no registra operaciones en la base de datos.</small></div></div></section>}
+        {section==='Recepciones' && <section className="panel module-empty-state"><ModuleIllustration kind="truck" size={230}/><div><span className="soon-chip">Próximamente</span><h2>Recepciones de mercancía</h2><p>Aquí registrarás cada ingreso a los almacenes: guía, proveedor, productos recibidos y diferencias contra la orden. Este módulo aún no guarda operaciones en la base de datos.</p><ul className="feature-list"><li><PackageCheck size={16}/> Ingreso por guía y proveedor</li><li><CheckCircle2 size={16}/> Verificación contra la orden de compra</li><li><Warehouse size={16}/> Ubicación directa en almacén o subalmacén</li></ul></div></section>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
-        {section==='Configuración' && <><UserManagement currentUser={currentUser} setCurrentUser={setCurrentUser}/><section className="panel module-compact"><PanelTitle title="Configuración" subtitle="Estado del sistema"/><div className="module-status"><Settings size={28}/><div><b>Entorno en red local</b><small>Aplicación y API disponibles mediante el proxy del servidor.</small></div></div><button className="secondary" onClick={refresh}><RefreshCw size={16}/> Verificar conexión</button></section></>}
+        {section==='Configuración' && <><UserManagement currentUser={currentUser} setCurrentUser={setCurrentUser}/><section className="panel system-panel"><PanelTitle title="Estado del sistema" subtitle="Conexión de esta aplicación con el servidor." icon={Server}/><div className="system-grid"><div className="system-item" data-state={apiStatus}><span><Network size={18}/></span><div><b>{apiStatus==='offline'?'API desconectada':apiStatus==='checking'?'Verificando la API':'API conectada'}</b><small>La aplicación y la API se comunican mediante el proxy del servidor.</small></div></div><div className="system-item"><span><ShieldCheck size={18}/></span><div><b>Sesión segura</b><small>{currentUser.display_name} · {currentUser.role==='ADMIN'?'Administrador':'Usuario'}</small></div></div></div><button className="secondary" onClick={refresh}><RefreshCw size={16}/> Verificar conexión</button></section></>}
+      </div>
       </div>
       <footer>GRUPO ISAMISA · Sistema Integral de Gestión de Inventarios <span>Entorno de desarrollo</span></footer>
     </main>
@@ -176,8 +207,18 @@ function WarehouseModule({warehouses,refresh,setError}) {
   async function statusSub(x){try{await api(`/api/subwarehouses/${x.id}/status`,{method:'PATCH'});await loadSubs()}catch(e){setError(e.message)}}
   const activeCentrals=warehouses.filter(w=>w.active).length, activeSubs=subs.filter(x=>x.active).length;
   return <section className='warehouse-module'><section className='panel'><div className='warehouse-searchbar'><Search size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder='Buscar por código, nombre o palabra clave'/></div>
-    <div className='valuation-kpis warehouse-kpis'><div className='value-card'><span>Almacenes principales</span><strong>{warehouses.length}</strong></div><div className='value-card'><span>Principales activos</span><strong>{activeCentrals}</strong></div><div className='value-card'><span>Subalmacenes</span><strong>{subs.length}</strong></div><div className='value-card'><span>Subalmacenes activos</span><strong>{activeSubs}</strong></div></div>
-    <div className='warehouse-actions'><button className='primary' onClick={openNew}><Plus size={17}/> Registrar almacén</button><button className='secondary' onClick={()=>setViewList(true)}><Boxes size={17}/> Ver lista de almacenes</button><button className='secondary' onClick={()=>exportDM('xlsx')}><Download size={17}/> Descargar DM Excel</button><button className='secondary' onClick={()=>exportDM('csv')}><Download size={17}/> Descargar DM CSV</button></div></section>
+    <div className='valuation-kpis warehouse-kpis'>
+      <div className='value-card'><i className='kpi-icon'><Building2 size={18}/></i><span>Almacenes principales</span><strong>{warehouses.length}</strong><small>{warehouses.length-activeCentrals ? `${warehouses.length-activeCentrals} inactivos` : 'Todos activos'}</small></div>
+      <div className='value-card'><i className='kpi-icon'><CheckCircle2 size={18}/></i><span>Principales activos</span><strong>{activeCentrals}</strong><small>{warehouses.length ? `${Math.round(activeCentrals/warehouses.length*100)} % del total` : 'Sin registros'}</small></div>
+      <div className='value-card'><i className='kpi-icon'><Boxes size={18}/></i><span>Subalmacenes</span><strong>{subs.length}</strong><small>{subs.length-activeSubs ? `${subs.length-activeSubs} inactivos` : 'Todos activos'}</small></div>
+      <div className='value-card'><i className='kpi-icon'><Warehouse size={18}/></i><span>Subalmacenes activos</span><strong>{activeSubs}</strong><small>{subs.length ? `${Math.round(activeSubs/subs.length*100)} % del total` : 'Sin registros'}</small></div>
+    </div>
+    <div className='action-tiles'>
+      <button type='button' className='action-tile featured' onClick={openNew}><span className='action-art'><Plus size={22}/></span><span><b>Registrar almacén</b><small>Crea un principal y sus subalmacenes</small></span></button>
+      <button type='button' className='action-tile' onClick={()=>setViewList(true)}><span className='action-art'><Boxes size={22}/></span><span><b>Ver lista de almacenes</b><small>Edita, activa o revisa el stock</small></span></button>
+      <button type='button' className='action-tile' onClick={()=>exportDM('xlsx')}><span className='action-art'><FileSpreadsheet size={22}/></span><span><b>Descargar DM Excel</b><small>Maestro de almacenes en .xlsx</small></span></button>
+      <button type='button' className='action-tile' onClick={()=>exportDM('csv')}><span className='action-art'><Download size={22}/></span><span><b>Descargar DM CSV</b><small>Formato plano para otros sistemas</small></span></button>
+    </div></section>
     {viewList && <WarehouseStockList warehouses={warehouses} subs={subs} query={query} setQuery={setQuery}
       onClose={() => setViewList(false)}
       onEdit={(sub, warehouse) => sub ? openEditSub(sub) : openEditCentral(warehouse)}
@@ -203,10 +244,25 @@ function ReportsModule({warehouses,setError}) {
  async function run(){setBusy(true);try{const qs=new URLSearchParams();if(warehouse)qs.set('warehouse_id',warehouse);if(period)qs.set('period',period);setData(await api(`/api/dashboard/analysis?${qs.toString()}`));}catch(e){setError(e.message)}finally{setBusy(false)}}
  useEffect(()=>{run()},[]);
  const renderRows=(items,kind)=>items.map(x=>[x.code,x.description,x.family,x.units,Number(x.value||0).toLocaleString('es-PE',{minimumFractionDigits:2}),kind]);
- return <section className="panel"><PanelTitle title="Reportes e históricos" subtitle="Diferencias valorizadas por auditoría"/><div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16}/>{busy?'Consultando...':'Actualizar reporte'}</button></div>{data&&<><div className="valuation-kpis"><div className="value-card"><span>Líneas contadas</span><strong>{data.counted_lines||0}</strong></div><div className="value-card"><span>Faltantes (top 10)</span><strong>{data.top_shortages?.length||0}</strong></div><div className="value-card"><span>Sobrantes (top 10)</span><strong>{data.top_surpluses?.length||0}</strong></div></div><h3>Faltantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_shortages||[],'Faltante').map(r=>r.slice(0,5))}/><h3>Sobrantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_surpluses||[],'Sobrante').map(r=>r.slice(0,5))}/><h3>Resumen por familia</h3><DataTable headers={['Familia','Faltante unidades','Faltante valor','Sobrante unidades','Sobrante valor']} rows={(data.family_summary||[]).map(x=>[x.family,x.shortage_units,Number(x.shortage_value||0).toLocaleString('es-PE',{minimumFractionDigits:2}),x.surplus_units,Number(x.surplus_value||0).toLocaleString('es-PE',{minimumFractionDigits:2})])}/></>}</section>
+ const money=value=>Number(value||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const total=items=>(items||[]).reduce((sum,x)=>sum+Number(x.value||0),0);
+ const shortTotal=total(data?.top_shortages), overTotal=total(data?.top_surpluses);
+ return <section className="panel reports-panel"><PanelTitle title="Diferencias valorizadas" subtitle="Faltantes y sobrantes de las auditorías, por almacén y periodo." icon={FileSpreadsheet}/>
+  <div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16} className={busy?'spin':''}/>{busy?'Consultando…':'Actualizar reporte'}</button></div>
+  {data&&<><div className="valuation-kpis report-kpis">
+   <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Líneas contadas</span><strong>{Number(data.counted_lines||0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
+   <div className="value-card" data-tone="bad"><i className="kpi-icon"><TrendingDown size={18}/></i><span>Faltantes valorizados</span><strong>{money(shortTotal)}</strong><small>{data.top_shortages?.length||0} productos con mayor faltante</small></div>
+   <div className="value-card" data-tone="good"><i className="kpi-icon"><TrendingUp size={18}/></i><span>Sobrantes valorizados</span><strong>{money(overTotal)}</strong><small>{data.top_surpluses?.length||0} productos con mayor sobrante</small></div>
+  </div>
+  <div className="report-columns">
+   <div className="report-block" data-tone="bad"><h3><TrendingDown size={16}/> Faltantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_shortages||[],'Faltante').map(r=>r.slice(0,5))}/></div>
+   <div className="report-block" data-tone="good"><h3><TrendingUp size={16}/> Sobrantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_surpluses||[],'Sobrante').map(r=>r.slice(0,5))}/></div>
+  </div>
+  <div className="report-block"><h3><Layers size={16}/> Resumen por familia</h3><DataTable headers={['Familia','Faltante unidades','Faltante valor','Sobrante unidades','Sobrante valor']} rows={(data.family_summary||[]).map(x=>[x.family,x.shortage_units,money(x.shortage_value),x.surplus_units,money(x.surplus_value)])}/></div></>}
+ </section>
 }
 
-function PanelTitle({title,subtitle}) { return <div className="panel-title"><div><h2>{title}</h2><p>{subtitle}</p></div><Search size={18}/></div> }
+function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2><p>{subtitle}</p></div></div> }
 function Field({label,value,onChange,placeholder,type='text'}) { return <label className="field"><span>{label}</span><input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} required/></label> }
 function DataTable({headers,rows}) { return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>):<tr><td colSpan={headers.length} className="muted">Sin registros para mostrar</td></tr>}</tbody></table></div> }
 export default App;
