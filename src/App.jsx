@@ -1,10 +1,10 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, Network, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Server, Settings, ShieldCheck, Warehouse } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
 import { api, apiUpload } from './api';
 import { CommandPalette, ModuleIllustration, Notice, shortcut, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
 import { firstName, greeting, messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
 import { ChangePasswordScreen, LoginScreen } from './AuthScreens';
-import UserManagement from './UserManagement';
+import SettingsModule from './SettingsModule';
 import MasterData from './MasterData';
 import WarehouseStockList from './WarehouseStockList';
 const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
@@ -32,6 +32,10 @@ function App() {
   const [dashboardRefresh, setDashboardRefresh] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [welcomeNote, setWelcomeNote] = useState('');
+  const [connection, setConnection] = useState('online');
+  const [lastSync, setLastSync] = useState(null);
+  const [prefs, setPrefs] = useState({});
+  const [settingsTab, setSettingsTab] = useState('perfil');
   useRipple();
   useSpotlight();
 
@@ -56,9 +60,28 @@ function App() {
       if (w) setWarehouses(w);
       if (p) setProducts(p);
       if (a) setAudits(a);
-    } catch(e) { setError(`No se pudo conectar con la API: ${e.message}. Verifica que el backend esté ejecutándose.`); }
+      markSynced();
+    } catch(e) {
+      if (isConnectionError(e)) {
+        setConnection('offline');
+        setError('No se pudo conectar con el servidor. Revisa tu conexión; los datos se actualizarán cuando vuelva.');
+      } else setError(e.message);
+    }
     finally { setLoading(false); }
   }
+  const markSynced = useCallback(() => { setLastSync(Date.now()); setConnection('online'); }, []);
+  // Consulta liviana al servidor: confirma la conexión y mide el tiempo de respuesta.
+  const checkServer = useCallback(async () => {
+    const started = performance.now();
+    try {
+      const health = await api('/api/health');
+      setConnection('online');
+      return { ok: true, latency: Math.round(performance.now() - started), ...health };
+    } catch (error) {
+      setConnection('offline');
+      return { ok: false, latency: null, message: error.message };
+    }
+  }, []);
   useEffect(() => {
     let active = true;
     api('/api/auth/me')
@@ -70,12 +93,18 @@ function App() {
   useEffect(() => {
     if (currentUser && !currentUser.must_change_password) refresh();
   }, [currentUser?.id, currentUser?.must_change_password, section]);
-  // Cada usuario conserva en este navegador su menú contraído o expandido y el último módulo que abrió.
+  // Cada usuario conserva en este navegador sus preferencias: menú, módulo de inicio, animaciones y actualización automática.
   useEffect(() => {
     if (!currentUser?.id) return;
-    const prefs = readPrefs(currentUser);
-    setSidebarCollapsed(Boolean(prefs.collapsed));
-    if (prefs.section && nav.some(([label]) => label === prefs.section)) setSection(prefs.section);
+    const saved = readPrefs(currentUser);
+    setPrefs(saved);
+    setSidebarCollapsed(Boolean(saved.collapsed));
+    const start = saved.startModule && saved.startModule !== 'last' ? saved.startModule : saved.section;
+    if (start && nav.some(([label]) => label === start)) setSection(start);
+  }, [currentUser?.id]);
+  const updatePrefs = useCallback(patch => {
+    setPrefs(current => ({ ...current, ...patch }));
+    if (currentUser?.id) writePrefs(currentUser, patch);
   }, [currentUser?.id]);
   useEffect(() => { if (currentUser?.id) writePrefs(currentUser, { section }); }, [currentUser?.id, section]);
   const toggleSidebar = useCallback(() => setSidebarCollapsed(value => {
@@ -92,6 +121,30 @@ function App() {
     document.addEventListener('keydown', keys);
     return () => document.removeEventListener('keydown', keys);
   }, [toggleSidebar]);
+  // Verifica el servidor cada minuto y cuando el equipo recupera o pierde la red.
+  const refreshRef = useRef(null);
+  useEffect(() => {
+    if (!currentUser?.id || currentUser.must_change_password) return undefined;
+    let previous = 'online';
+    async function heartbeat() {
+      if (document.hidden) return;
+      const result = await checkServer();
+      if (result.ok && previous === 'offline') refreshRef.current?.();
+      previous = result.ok ? 'online' : 'offline';
+    }
+    const lost = () => { previous = 'offline'; setConnection('offline'); };
+    const timer = setInterval(heartbeat, 60000);
+    window.addEventListener('online', heartbeat);
+    window.addEventListener('offline', lost);
+    return () => { clearInterval(timer); window.removeEventListener('online', heartbeat); window.removeEventListener('offline', lost); };
+  }, [currentUser?.id, currentUser?.must_change_password, checkServer]);
+  // Actualización automática elegida en Preferencias.
+  useEffect(() => {
+    const minutes = Number(prefs.autoRefresh || 0);
+    if (!currentUser?.id || !minutes) return undefined;
+    const timer = setInterval(() => { if (!document.hidden) refreshRef.current?.(); }, minutes * 60000);
+    return () => clearInterval(timer);
+  }, [currentUser?.id, prefs.autoRefresh]);
   const closeError = useCallback(() => setError(''), []);
   const closeWelcome = useCallback(() => setWelcomeNote(''), []);
   useEffect(() => {
@@ -124,6 +177,9 @@ function App() {
       await api('/api/auth/logout', { method: 'POST' });
       setCurrentUser(null);
       setWelcomeNote('');
+      setPrefs({});
+      setLastSync(null);
+      setSettingsTab('perfil');
       setSection('Dashboard 360°');
       setWarehouses([]);
       setProducts([]);
@@ -145,23 +201,27 @@ function App() {
   const visibleNav = nav.filter(([, , module]) => module === 'settings' || hasAccess(module));
   const visibleModules = modules.filter(module => visibleNav.some(([label]) => label === module.label));
   const activeModule = moduleByLabel(section);
-  const offline = /no se pudo conectar con la api|failed to fetch|networkerror/i.test(error);
-  const apiStatus = offline ? 'offline' : loading ? 'checking' : 'online';
+  const sync = { state: loading ? 'syncing' : connection, lastSync };
   const tone = messageTone(error);
   const goTo = label => { setSection(label); if (label === 'Toma de inventario') setAuditTab('inicio'); setMenuOpen(false); };
-  const refreshCurrent = () => section === 'Dashboard 360°' ? setDashboardRefresh(value => value + 1) : refresh();
+  const openSettings = tab => { setSettingsTab(tab); goTo('Configuración'); };
+  const refreshCurrent = () => section === 'Dashboard 360°' ? setDashboardRefresh(value => value + 1)
+    : section === 'Configuración' ? checkServer().then(result => { if (result.ok) markSynced(); }) : refresh();
+  refreshRef.current = refreshCurrent;
   const paletteItems = visibleModules.map(module => ({ ...module, current: module.label === section, run: () => goTo(module.label) }));
   const paletteActions = [
     { label: sidebarCollapsed ? 'Expandir el menú lateral' : 'Contraer el menú lateral', description: `Atajo ${shortcut('B')}`, icon: PanelLeftClose, run: toggleSidebar },
     { label: 'Actualizar datos', description: `Vuelve a consultar ${section}`, icon: RefreshCw, run: refreshCurrent },
-    { label: 'Mi cuenta y contraseña', description: 'Configuración de tu usuario', icon: Settings, run: () => goTo('Configuración') },
+    { label: 'Mi perfil', description: 'Nombre, cargo y accesos de tu cuenta', icon: Settings, run: () => openSettings('perfil') },
+    { label: 'Seguridad y contraseña', description: 'Cambia tu contraseña y revisa tus sesiones', icon: ShieldCheck, run: () => openSettings('seguridad') },
+    { label: 'Preferencias', description: 'Módulo de inicio, menú, animaciones y actualización automática', icon: SlidersHorizontal, run: () => openSettings('preferencias') },
     { label: 'Cerrar sesión', description: 'Salir del sistema en este navegador', icon: LogOut, run: signOut },
   ];
-  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}`} data-module={activeModule.key} style={moduleStyle(activeModule)}>
+  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}${prefs.reduceMotion?' reduce-motion':''}`} data-module={activeModule.key} style={moduleStyle(activeModule)}>
     <Sidebar items={visibleModules} section={section} onSelect={goTo} collapsed={sidebarCollapsed} onToggle={toggleSidebar}
-      open={menuOpen} onClose={() => setMenuOpen(false)} user={currentUser} onAccount={() => goTo('Configuración')} onSignOut={signOut}/>
+      open={menuOpen} onClose={() => setMenuOpen(false)} user={currentUser} onAccount={() => openSettings('perfil')} onSignOut={signOut}/>
     <main className="main">
-      <Topbar module={activeModule} user={currentUser} apiStatus={apiStatus} loading={loading} onRefresh={refreshCurrent}
+      <Topbar module={activeModule} user={currentUser} sync={sync} loading={loading} onRefresh={refreshCurrent}
         onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} onSignOut={signOut} onPalette={() => setPaletteOpen(true)}/>
       <div className="notice-stack" aria-live="polite">
         {error ? <Notice message={error} tone={tone} onClose={closeError}/> : welcomeNote ? <Notice message={welcomeNote} tone="info" title={`${greeting()}, ${firstName(currentUser)}`} onClose={closeWelcome}/> : null}
@@ -169,14 +229,16 @@ function App() {
       <CommandPalette open={paletteOpen} items={paletteItems} actions={paletteActions} onClose={() => setPaletteOpen(false)}/>
       <div className="content">
 <div className="module-enter" key={section}>
-        {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
+        {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} onSynced={markSynced} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
         {section==='Recepciones' && <section className="panel module-empty-state"><ModuleIllustration kind="truck" size={230}/><div><span className="soon-chip">Próximamente</span><h2>Recepciones de mercancía</h2><p>Aquí registrarás cada ingreso a los almacenes: guía, proveedor, productos recibidos y diferencias contra la orden. Este módulo aún no guarda operaciones en la base de datos.</p><ul className="feature-list"><li><PackageCheck size={16}/> Ingreso por guía y proveedor</li><li><CheckCircle2 size={16}/> Verificación contra la orden de compra</li><li><Warehouse size={16}/> Ubicación directa en almacén o subalmacén</li></ul></div></section>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
-        {section==='Configuración' && <><UserManagement currentUser={currentUser} setCurrentUser={setCurrentUser}/><section className="panel system-panel"><PanelTitle title="Estado del sistema" subtitle="Conexión de esta aplicación con el servidor." icon={Server}/><div className="system-grid"><div className="system-item" data-state={apiStatus}><span><Network size={18}/></span><div><b>{apiStatus==='offline'?'API desconectada':apiStatus==='checking'?'Verificando la API':'API conectada'}</b><small>La aplicación y la API se comunican mediante el proxy del servidor.</small></div></div><div className="system-item"><span><ShieldCheck size={18}/></span><div><b>Sesión segura</b><small>{currentUser.display_name} · {currentUser.role==='ADMIN'?'Administrador':'Usuario'}</small></div></div></div><button className="secondary" onClick={refresh}><RefreshCw size={16}/> Verificar conexión</button></section></>}
+        {section==='Configuración' && <SettingsModule tab={settingsTab} setTab={setSettingsTab} currentUser={currentUser} setCurrentUser={setCurrentUser}
+          modules={visibleModules} prefs={prefs} updatePrefs={updatePrefs} sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar}
+          sync={sync} checkServer={checkServer} onSynced={markSynced} setError={setError} signOut={signOut} onOpenModule={goTo}/>}
       </div>
       </div>
       <footer>GRUPO ISAMISA · Sistema Integral de Gestión de Inventarios <span>Entorno de desarrollo</span></footer>
@@ -262,6 +324,9 @@ function ReportsModule({warehouses,setError}) {
  </section>
 }
 
+function isConnectionError(error) {
+  return !error?.status || error.status >= 502 || /failed to fetch|networkerror|load failed/i.test(error?.message || '');
+}
 function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2><p>{subtitle}</p></div></div> }
 function Field({label,value,onChange,placeholder,type='text'}) { return <label className="field"><span>{label}</span><input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} required/></label> }
 function DataTable({headers,rows}) { return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>):<tr><td colSpan={headers.length} className="muted">Sin registros para mostrar</td></tr>}</tbody></table></div> }

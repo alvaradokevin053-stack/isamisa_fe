@@ -1,213 +1,265 @@
-import React, { useEffect, useState } from 'react';
-import { KeyRound, Plus, Save, Trash2, UserRound, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff, KeyRound, LogOut, Pencil, Plus, Power, Search, ShieldCheck, Trash2, UserPlus, Users, Wand2 } from 'lucide-react';
 import { api } from './api';
+import { Avatar } from './AppShell';
+import { modules as allModules, moduleStyle } from './moduleTheme';
+import { ConfirmDialog, CopyButton, PasswordInput, Segmented, SettingsCard, SettingsDialog, StrengthMeter } from './settingsUi';
+import { generatePassword, timeAgo, useNow } from './settingsUtils';
 
-const moduleOptions = [
-  ['dashboard', 'Dashboard 360°'],
-  ['master_data', 'Data maestras'],
-  ['warehouses', 'Almacenes'],
-  ['audits', 'Auditorías'],
-  ['receipts', 'Recepciones'],
-  ['labels', 'Etiquetas QR'],
-  ['reports', 'Reportes e históricos'],
-  ['settings', 'Configuración']
+// Configuración siempre está disponible para todos, así que no se ofrece como permiso.
+const grantable = allModules.filter(module => module.key !== 'settings');
+const filters = [
+  ['TODOS', 'Todas', () => true],
+  ['ACTIVOS', 'Activas', user => user.active],
+  ['INACTIVOS', 'Desactivadas', user => !user.active],
+  ['ADMIN', 'Administradores', user => user.role === 'ADMIN'],
+  ['PENDIENTES', 'Clave pendiente', user => user.must_change_password],
 ];
+const normalize = value => String(value || '').toLocaleLowerCase('es-PE');
 
-const emptyUser = () => ({
-  username: '',
-  display_name: '',
-  job_title: '',
-  role: 'USUARIO',
-  active: true,
-  permissions: [],
-  password: ''
-});
+function emptyForm() {
+  return { username: '', display_name: '', job_title: '', role: 'USUARIO', active: true, permissions: [], password: generatePassword() };
+}
 
-export default function UserManagement({ currentUser, setCurrentUser }) {
-  const [users, setUsers] = useState([]);
-  const [form, setForm] = useState(emptyUser);
-  const [editingId, setEditingId] = useState(null);
-  const [resetPasswords, setResetPasswords] = useState({});
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [message, setMessage] = useState('');
+function UserEditor({ user, currentUser, onSaved, onClose }) {
+  const editing = Boolean(user);
+  const [form, setForm] = useState(() => editing
+    ? { username: user.username, display_name: user.display_name, job_title: user.job_title || '', role: user.role, active: user.active,
+      permissions: (user.permissions || []).filter(key => key !== 'settings'), password: '' }
+    : emptyForm());
+  const [show, setShow] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const self = editing && user.id === currentUser.id;
+  const isAdmin = form.role === 'ADMIN';
+  const set = patch => setForm(current => ({ ...current, ...patch }));
+  const toggle = key => set({ permissions: form.permissions.includes(key) ? form.permissions.filter(item => item !== key) : [...form.permissions, key] });
+  const groups = [...new Set(grantable.map(module => module.group))];
 
-  async function loadUsers() {
-    if (currentUser.role === 'ADMIN') setUsers(await api('/api/users'));
-  }
-
-  useEffect(() => {
-    loadUsers().catch(error => setMessage(error.message));
-  }, [currentUser.role]);
-
-  function startEdit(user) {
-    setEditingId(user.id);
-    setForm({
-      username: user.username,
-      display_name: user.display_name,
-      job_title: user.job_title || '',
-      role: user.role,
-      active: user.active,
-      permissions: user.permissions || [],
-      password: ''
-    });
-    setMessage('');
-  }
-
-  function togglePermission(permission) {
-    setForm(value => ({
-      ...value,
-      permissions: value.permissions.includes(permission)
-        ? value.permissions.filter(item => item !== permission)
-        : [...value.permissions, permission]
-    }));
-  }
-
-  async function saveUser(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (!isAdmin && !form.permissions.length) { setProblem('Selecciona al menos un módulo para esta cuenta.'); return; }
     setBusy(true);
-    setMessage('');
+    setProblem('');
+    // Conserva el permiso de Configuración que tuvieran cuentas antiguas.
+    const permissions = [...form.permissions, ...(editing && user.permissions?.includes('settings') ? ['settings'] : [])];
     try {
-      if (editingId) {
-        const updated = await api(`/api/users/${editingId}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            display_name: form.display_name,
-            job_title: form.job_title,
-            role: form.role,
-            active: form.active,
-            permissions: form.permissions
-          })
-        });
-        if (updated.id === currentUser.id) setCurrentUser(updated);
-        setMessage('Usuario actualizado.');
-      } else {
-        await api('/api/users', { method: 'POST', body: JSON.stringify(form) });
-        setMessage('Usuario creado. Deberá cambiar la contraseña temporal al ingresar.');
-      }
-      setForm(emptyUser());
-      setEditingId(null);
-      await loadUsers();
+      const saved = editing
+        ? await api(`/api/users/${user.id}`, { method: 'PUT', body: JSON.stringify({
+          display_name: form.display_name, job_title: form.job_title, role: form.role, active: form.active, permissions }) })
+        : await api('/api/users', { method: 'POST', body: JSON.stringify({ ...form, permissions }) });
+      onSaved(saved, editing ? null : form.password);
     } catch (error) {
-      setMessage(error.message);
-    } finally {
+      setProblem(error.message);
       setBusy(false);
     }
   }
 
-  async function changeOwnPassword(event) {
-    event.preventDefault();
-    setMessage('');
-    if (newPassword !== confirmPassword) {
-      setMessage('La confirmación de contraseña no coincide.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await api('/api/auth/password', {
-        method: 'POST',
-        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setMessage('Tu contraseña se actualizó correctamente.');
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resetPassword(user) {
-    const password = resetPasswords[user.id] || '';
-    setMessage('');
-    if (password.length < 8) {
-      setMessage('La contraseña temporal debe tener al menos 8 caracteres.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await api(`/api/users/${user.id}/reset-password`, {
-        method: 'POST',
-        body: JSON.stringify({ new_password: password })
-      });
-      setResetPasswords(value => ({ ...value, [user.id]: '' }));
-      setMessage(`Se restableció la contraseña de ${user.username}. Deberá cambiarla al ingresar.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteUser(user) {
-    if (!window.confirm(`¿Eliminar la cuenta de ${user.display_name} (${user.username})? Se cerrarán sus sesiones y perderá el acceso.`)) return;
-
-    setBusy(true);
-    setMessage('');
-    try {
-      await api(`/api/users/${user.id}`, { method: 'DELETE' });
-      setUsers(value => value.filter(account => account.id !== user.id));
-      setResetPasswords(value => {
-        const remaining = { ...value };
-        delete remaining[user.id];
-        return remaining;
-      });
-      if (editingId === user.id) {
-        setEditingId(null);
-        setForm(emptyUser());
-      }
-      setMessage(`Se eliminó la cuenta de ${user.username}.`);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <div className="user-settings">
-    <section className="panel">
-      <div className="panel-title"><div><h2>Mi cuenta</h2><p>Actualiza tu contraseña de acceso.</p></div><UserRound size={18}/></div>
-      <form className="user-password-form" onSubmit={changeOwnPassword}>
-        <label className="field"><span>Contraseña actual</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required/></label>
-        <label className="field"><span>Nueva contraseña</span><input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} required/></label>
-        <label className="field"><span>Confirmar nueva contraseña</span><input type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} required/></label>
-        <button className="primary" type="submit" disabled={busy}><KeyRound size={16}/> Cambiar contraseña</button>
-      </form>
-    </section>
-
-    {currentUser.role === 'ADMIN' && <section className="panel">
-      <div className="panel-title"><div><h2>Usuarios y permisos</h2><p>Crea cuentas y limita los módulos visibles y sus operaciones.</p></div><Users size={18}/></div>
-      <form className="user-admin-form" onSubmit={saveUser}>
-        <h3>{editingId ? 'Editar usuario' : 'Crear usuario'}</h3>
-        <div className="form-grid">
-          <label className="field"><span>Usuario</span><input value={form.username} disabled={Boolean(editingId)} minLength={3} maxLength={40} pattern="[A-Za-z0-9._-]+" onChange={event => setForm({ ...form, username: event.target.value })} required/></label>
-          <label className="field"><span>Nombre completo</span><input value={form.display_name} maxLength={120} onChange={event => setForm({ ...form, display_name: event.target.value })} required/></label>
-          <label className="field"><span>Cargo</span><input value={form.job_title} maxLength={80} onChange={event => setForm({ ...form, job_title: event.target.value })}/></label>
-          <label className="field"><span>Rol</span><select value={form.role} disabled={editingId === currentUser.id} onChange={event => setForm({ ...form, role: event.target.value })}><option value="USUARIO">Usuario</option><option value="ADMIN">Administrador</option></select></label>
-          {!editingId && <label className="field"><span>Contraseña temporal</span><input type="password" minLength={8} autoComplete="new-password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} required/></label>}
-          {editingId && <label className="user-active-toggle"><input type="checkbox" checked={form.active} disabled={editingId === currentUser.id} onChange={event => setForm({ ...form, active: event.target.checked })}/> Cuenta activa</label>}
-        </div>
-        <div className="user-permissions"><b>Acceso a módulos</b><div>{moduleOptions.map(([id, label]) => <label key={id}><input type="checkbox" checked={form.role === 'ADMIN' || form.permissions.includes(id)} disabled={form.role === 'ADMIN'} onChange={() => togglePermission(id)}/>{label}</label>)}</div></div>
-        <div className="form-actions"><button className="primary" type="submit" disabled={busy}><Save size={16}/>{editingId ? 'Guardar cambios' : <><Plus size={16}/> Crear usuario</>}</button>{editingId && <button className="secondary" type="button" onClick={() => { setEditingId(null); setForm(emptyUser()); }}>Cancelar</button>}</div>
-      </form>
-      <div className="user-list">
-        <h3>Cuentas registradas</h3>
-        {users.map(user => <article className="user-list-row" key={user.id}>
-          <div className="user-list-info"><b>{user.display_name}</b><span>{user.username} · {user.job_title || user.role}</span><small>{user.permissions.length} módulos · {user.active ? 'Activa' : 'Desactivada'}</small></div>
-          <div className="user-list-actions">
-            <button type="button" className="secondary compact-btn" disabled={busy} onClick={() => startEdit(user)}>Editar</button>
-            {user.id !== currentUser.id && <>
-              <div className="user-reset-control"><input type="password" minLength={8} autoComplete="new-password" aria-label={`Nueva contraseña temporal para ${user.username}`} placeholder="Clave temporal" value={resetPasswords[user.id] || ''} onChange={event => setResetPasswords(value => ({ ...value, [user.id]: event.target.value }))}/><button type="button" className="secondary compact-btn" disabled={busy} onClick={() => resetPassword(user)}>Restablecer</button></div>
-              <button type="button" className="secondary compact-btn user-delete-button" aria-label={`Eliminar usuario ${user.username}`} disabled={busy} onClick={() => deleteUser(user)}><Trash2 size={14}/> Eliminar</button>
-            </>}
-          </div>
-        </article>)}
+  return <SettingsDialog wide busy={busy} onClose={onClose}
+    title={editing ? `Editar a ${user.display_name}` : 'Nuevo usuario'}
+    description={editing ? 'Los cambios de acceso se aplican en su próxima consulta.' : 'La persona deberá cambiar la contraseña temporal en su primer ingreso.'}
+    footer={<>
+      <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancelar</button>
+      <button type="submit" form="settings-user-form" className="primary" disabled={busy}>
+        {editing ? <><ShieldCheck size={16}/>{busy ? 'Guardando…' : 'Guardar cambios'}</> : <><UserPlus size={16}/>{busy ? 'Creando…' : 'Crear usuario'}</>}</button>
+    </>}>
+    <form id="settings-user-form" className="settings-form settings-user-form" onSubmit={submit}>
+      <div className="settings-form-grid">
+        <label className="settings-field"><span>Usuario</span>
+          <input value={form.username} disabled={editing} minLength={3} maxLength={40} pattern="[A-Za-z0-9._\-]+" required autoComplete="off"
+            placeholder="Ej. jperez" title="Letras, números, punto, guion o guion bajo" onChange={event => set({ username: event.target.value })}/>
+          {!editing && <small>Se guardará en mayúsculas. Solo letras, números, punto y guiones.</small>}</label>
+        <label className="settings-field"><span>Nombre completo</span>
+          <input value={form.display_name} maxLength={120} required onChange={event => set({ display_name: event.target.value })}/></label>
+        <label className="settings-field"><span>Cargo</span>
+          <input value={form.job_title} maxLength={80} placeholder="Ej. Auditor de inventarios" onChange={event => set({ job_title: event.target.value })}/></label>
+        <div className="settings-field"><span>Rol</span>
+          <Segmented label="Rol" value={form.role} disabled={self} options={[['USUARIO', 'Usuario'], ['ADMIN', 'Administrador']]} onChange={role => set({ role })}/>
+          {self && <small>No puedes cambiar tu propio rol.</small>}</div>
+        {!editing && <div className="settings-field settings-field-wide"><span>Contraseña temporal</span>
+          <div className="settings-password-row">
+            <PasswordInput show={show} value={form.password} onChange={password => set({ password })} minLength={8} required autoComplete="new-password"/>
+            <button type="button" className="secondary compact-btn" onClick={() => setShow(value => !value)} aria-label={show ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{show ? <EyeOff size={14}/> : <Eye size={14}/>}</button>
+            <button type="button" className="secondary compact-btn" onClick={() => set({ password: generatePassword() })}><Wand2 size={14}/> Generar</button>
+            <CopyButton text={form.password}/>
+          </div></div>}
+        {editing && <label className="settings-switch settings-field-wide">
+          <input type="checkbox" checked={form.active} disabled={self} onChange={event => set({ active: event.target.checked })}/>
+          <i aria-hidden="true"/><span><b>Cuenta activa</b><small>{self ? 'No puedes desactivar tu propia cuenta.' : 'Si la desactivas, se cierran sus sesiones y no podrá ingresar.'}</small></span>
+        </label>}
       </div>
-    </section>}
-    {message && <div className="user-feedback" role="status">{message}</div>}
-  </div>;
+
+      <fieldset className="settings-permissions" disabled={isAdmin}>
+        <legend>Acceso a módulos</legend>
+        <div className="settings-permissions-head">
+          <small>{isAdmin ? 'Los administradores acceden a todos los módulos y gestionan usuarios.' : `${form.permissions.length} de ${grantable.length} módulos · Configuración siempre está disponible.`}</small>
+          {!isAdmin && <div>
+            <button type="button" className="secondary compact-btn" onClick={() => set({ permissions: grantable.map(module => module.key) })}>Todos</button>
+            <button type="button" className="secondary compact-btn" onClick={() => set({ permissions: [] })}>Ninguno</button>
+          </div>}
+        </div>
+        {groups.map(group => <div key={group} className="settings-permission-group">
+          <span>{group}</span>
+          <div>{grantable.filter(module => module.group === group).map(module => {
+            const Icon = module.icon;
+            const checked = isAdmin || form.permissions.includes(module.key);
+            return <label key={module.key} className={`settings-permission${checked ? ' on' : ''}`} style={moduleStyle(module)}>
+              <input type="checkbox" checked={checked} onChange={() => toggle(module.key)}/>
+              <span className="settings-permission-icon"><Icon size={16}/></span>
+              <span>{module.label}</span>
+            </label>;
+          })}</div>
+        </div>)}
+      </fieldset>
+      {problem && <p className="settings-error" role="alert">{problem}</p>}
+    </form>
+  </SettingsDialog>;
+}
+
+function ResetPasswordDialog({ user, onDone, onClose }) {
+  const [password, setPassword] = useState(generatePassword);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  async function reset() {
+    if (password.length < 8) { setProblem('La contraseña temporal debe tener al menos 8 caracteres.'); return; }
+    setBusy(true);
+    setProblem('');
+    try {
+      await api(`/api/users/${user.id}/reset-password`, { method: 'POST', body: JSON.stringify({ new_password: password }) });
+      setDone(true);
+      onDone();
+    } catch (error) {
+      setProblem(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <SettingsDialog busy={busy} onClose={onClose} title={done ? 'Contraseña restablecida' : `Restablecer la contraseña de ${user.display_name}`}
+    description={done ? 'Comparte esta contraseña temporal por un medio seguro.' : 'Se cerrarán sus sesiones abiertas y deberá cambiarla al ingresar.'}
+    footer={done ? <button type="button" className="primary" onClick={onClose}>Listo</button> : <>
+      <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancelar</button>
+      <button type="button" className="primary" disabled={busy} onClick={reset}><KeyRound size={16}/>{busy ? 'Restableciendo…' : 'Restablecer contraseña'}</button>
+    </>}>
+    <div className="settings-field"><span>Contraseña temporal para @{user.username}</span>
+      <div className="settings-password-row">
+        <input value={password} readOnly={done} minLength={8} spellCheck={false} autoComplete="off" onChange={event => setPassword(event.target.value)} className="settings-mono"/>
+        {!done && <button type="button" className="secondary compact-btn" onClick={() => setPassword(generatePassword())}><Wand2 size={14}/> Generar</button>}
+        <CopyButton text={password}/>
+      </div>
+    </div>
+    {!done && <StrengthMeter password={password}/>}
+    {problem && <p className="settings-error" role="alert">{problem}</p>}
+  </SettingsDialog>;
+}
+
+export default function UserManagement({ currentUser, setCurrentUser, setError }) {
+  const [users, setUsers] = useState(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('TODOS');
+  const [editor, setEditor] = useState(null);
+  const [resetFor, setResetFor] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const now = useNow(60000);
+
+  const load = useCallback(() => api('/api/users').then(setUsers).catch(error => { setUsers([]); setError(error.message); }), [setError]);
+  useEffect(() => { load(); }, [load]);
+
+  const list = users || [];
+  const stats = [
+    ['Cuentas', list.length],
+    ['Activas', list.filter(user => user.active).length],
+    ['Administradores', list.filter(user => user.role === 'ADMIN').length],
+    ['Con sesión abierta', list.filter(user => user.active_sessions > 0).length],
+    ['Clave pendiente', list.filter(user => user.must_change_password).length],
+  ];
+  const counts = useMemo(() => Object.fromEntries(filters.map(([key, , test]) => [key, list.filter(test).length])), [list]);
+  const shown = useMemo(() => {
+    const term = normalize(query.trim());
+    const test = filters.find(([key]) => key === filter)[2];
+    return list.filter(user => test(user) && (!term || [user.display_name, user.username, user.job_title].some(value => normalize(value).includes(term))));
+  }, [list, query, filter]);
+
+  function saved(user, temporaryPassword) {
+    setEditor(null);
+    if (user.id === currentUser.id) setCurrentUser(current => ({ ...current, ...user }));
+    setError(temporaryPassword ? `Usuario ${user.username} creado. Comparte la contraseña temporal; deberá cambiarla al ingresar.` : `Usuario ${user.username} actualizado.`);
+    load();
+  }
+
+  const updateActive = (user, active) => api(`/api/users/${user.id}`, { method: 'PUT', body: JSON.stringify({
+    display_name: user.display_name, job_title: user.job_title || '', role: user.role, active, permissions: user.permissions }) });
+
+  const confirmations = {
+    sessions: user => ({ title: 'Cerrar sus sesiones', confirmLabel: 'Cerrar sesiones', danger: true,
+      message: `${user.display_name} tiene ${user.active_sessions} ${user.active_sessions === 1 ? 'sesión abierta' : 'sesiones abiertas'}. Tendrá que volver a ingresar en todos sus equipos.`,
+      run: async () => { const result = await api(`/api/users/${user.id}/sessions/close`, { method: 'POST' }); setError(`Se cerraron ${result.closed} ${result.closed === 1 ? 'sesión' : 'sesiones'} de ${user.username}.`); } }),
+    deactivate: user => ({ title: 'Desactivar cuenta', confirmLabel: 'Desactivar', danger: true,
+      message: `${user.display_name} no podrá ingresar y se cerrarán sus sesiones. Puedes reactivarla cuando quieras.`,
+      run: async () => { await updateActive(user, false); setError(`Cuenta de ${user.username} desactivada.`); } }),
+    activate: user => ({ title: 'Reactivar cuenta', confirmLabel: 'Reactivar',
+      message: `${user.display_name} podrá volver a ingresar con su contraseña actual.`,
+      run: async () => { await updateActive(user, true); setError(`Cuenta de ${user.username} activada.`); } }),
+    delete: user => ({ title: 'Eliminar cuenta', confirmLabel: 'Eliminar cuenta', danger: true,
+      message: `Se eliminará la cuenta de ${user.display_name} (${user.username}) y perderá el acceso. Su nombre se conserva en el historial de las auditorías.`,
+      run: async () => { await api(`/api/users/${user.id}`, { method: 'DELETE' }); setError(`Cuenta de ${user.username} eliminada.`); } }),
+  };
+  const pending = confirm && confirmations[confirm.kind](confirm.user);
+
+  return <>
+    <SettingsCard icon={Users} title="Usuarios y permisos" description="Crea cuentas, define a qué módulos accede cada persona y controla sus sesiones."
+      action={<button type="button" className="primary" onClick={() => setEditor('new')}><Plus size={16}/> Nuevo usuario</button>}>
+      <div className="settings-stats">{stats.map(([label, value]) => <div key={label}><b>{users ? value : '—'}</b><span>{label}</span></div>)}</div>
+      <div className="settings-user-tools">
+        <div className="settings-search"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre, usuario o cargo" aria-label="Buscar usuarios"/></div>
+        <div className="settings-chips" role="radiogroup" aria-label="Filtrar cuentas">
+          {filters.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={filter === key}
+            className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}<em>{counts[key]}</em></button>)}
+        </div>
+      </div>
+
+      {users == null ? <p className="settings-muted">Consultando usuarios…</p> : <ul className="settings-user-list">
+        {shown.map(user => {
+          const self = user.id === currentUser.id;
+          const access = user.role === 'ADMIN' ? 'Todos los módulos' : `${(user.permissions || []).filter(key => key !== 'settings').length} de ${grantable.length} módulos`;
+          return <li key={user.id} className={user.active ? '' : 'inactive'}>
+            <Avatar user={user} size={42}/>
+            <div className="settings-user-main">
+              <b>{user.display_name}{self && <em className="settings-tag">Tú</em>}</b>
+              <small>@{user.username}{user.job_title ? ` · ${user.job_title}` : ''}</small>
+              <div className="settings-tags">
+                <em className={`settings-tag ${user.role === 'ADMIN' ? 'admin' : ''}`}>{user.role === 'ADMIN' ? 'Administrador' : 'Usuario'}</em>
+                <em className={`settings-tag ${user.active ? 'ok' : 'off'}`}>{user.active ? 'Activa' : 'Desactivada'}</em>
+                {user.must_change_password && <em className="settings-tag warn">Clave pendiente</em>}
+                {user.active_sessions > 0 && <em className="settings-tag info">{user.active_sessions} {user.active_sessions === 1 ? 'sesión' : 'sesiones'}</em>}
+              </div>
+            </div>
+            <div className="settings-user-meta">
+              <span>{access}</span>
+              <small>{user.last_login_at ? `Último ingreso ${timeAgo(user.last_login_at, now)}` : 'Aún no ingresa'}</small>
+            </div>
+            <div className="settings-user-actions">
+              <button type="button" className="secondary compact-btn" onClick={() => setEditor(user)}><Pencil size={14}/> Editar</button>
+              {!self && <>
+                <button type="button" className="secondary compact-btn" onClick={() => setResetFor(user)}><KeyRound size={14}/> Clave</button>
+                {user.active_sessions > 0 && <button type="button" className="secondary compact-btn" onClick={() => setConfirm({ kind: 'sessions', user })}><LogOut size={14}/> Sesiones</button>}
+                <button type="button" className="secondary compact-btn" onClick={() => setConfirm({ kind: user.active ? 'deactivate' : 'activate', user })}
+                  aria-label={`${user.active ? 'Desactivar' : 'Activar'} a ${user.username}`}><Power size={14}/> {user.active ? 'Desactivar' : 'Activar'}</button>
+                <button type="button" className="secondary compact-btn settings-danger-ghost" onClick={() => setConfirm({ kind: 'delete', user })}
+                  aria-label={`Eliminar a ${user.username}`}><Trash2 size={14}/></button>
+              </>}
+            </div>
+          </li>;
+        })}
+        {!shown.length && <li className="settings-empty">Ninguna cuenta coincide con la búsqueda o el filtro.</li>}
+      </ul>}
+    </SettingsCard>
+
+    {editor && <UserEditor user={editor === 'new' ? null : editor} currentUser={currentUser} onSaved={saved} onClose={() => setEditor(null)}/>}
+    {resetFor && <ResetPasswordDialog user={resetFor} onDone={load} onClose={() => setResetFor(null)}/>}
+    {pending && <ConfirmDialog title={pending.title} message={pending.message} confirmLabel={pending.confirmLabel} danger={pending.danger}
+      onConfirm={async () => { await pending.run(); await load(); }} onClose={() => setConfirm(null)}/>}
+  </>;
 }

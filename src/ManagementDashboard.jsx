@@ -34,7 +34,9 @@ function excelCell(text) {
   return { value, unit: currency || suffix || '' };
 }
 
-function useDashboard(filters, reload) {
+function useDashboard(filters, reload, onSynced) {
+  const syncedRef = useRef(onSynced);
+  syncedRef.current = onSynced;
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== '' && value != null)).toString();
   const [result, setResult] = useState({ data: null, key: null });
   const [failure, setFailure] = useState({ message: '', key: null });
@@ -50,6 +52,7 @@ function useDashboard(filters, reload) {
         if (active) {
           setResult({ data, key: query });
           setFailure({ message: '', key: null });
+          syncedRef.current?.();
         }
       } catch (error) {
         if (active && error.name !== 'AbortError') setFailure({ message: error.message, key: query });
@@ -86,7 +89,7 @@ function ProductFocus({ product, canViewPhotos }) {
   </section>;
 }
 
-export default function ManagementDashboard({ refreshToken, openAudit, canViewPhotos }) {
+export default function ManagementDashboard({ refreshToken, onSynced, openAudit, canViewPhotos }) {
   const [filters, setFilters] = useState(() => defaultFilters());
   const [refresh, setRefresh] = useState(0);
   const [chosenCurrency, setCurrency] = useState('');
@@ -95,7 +98,7 @@ export default function ManagementDashboard({ refreshToken, openAudit, canViewPh
   const [exporting, setExporting] = useState('');
   const [exportError, setExportError] = useState('');
   const registry = useRef(new Map());
-  const { data, loading, ready, error } = useDashboard(filters, refresh + (refreshToken || 0));
+  const { data, loading, ready, error } = useDashboard(filters, refresh + (refreshToken || 0), onSynced);
   const options = data?.options || emptyOptions;
   const names = useMemo(() => filterNames(options, filters), [options, filters]);
   const currencies = useMemo(() => data ? availableCurrencies(data) : [], [data]);

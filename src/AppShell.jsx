@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CornerDownLeft, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CloudOff, CornerDownLeft, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import { avatarColor, firstName, greeting, initials, moduleStyle } from './moduleTheme';
+import { formatClock, timeAgo, useNow } from './settingsUtils';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 export const shortcut = key => `${isMac ? '⌘' : 'Ctrl'} ${key}`;
@@ -79,10 +80,26 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
 
 // ---------- Cabecera del módulo ----------
 
-export function Topbar({ module, user, apiStatus, loading, onRefresh, onMenu, menuOpen, onSignOut, onPalette }) {
+// Estado de los datos: si están al día, sincronizándose o sin conexión con el servidor.
+export function SyncStatus({ state, lastSync, onSync }) {
+  const now = useNow(20000);
+  const ago = lastSync ? timeAgo(lastSync, now) : '';
+  const label = state === 'offline' ? 'Sin conexión' : state === 'syncing' ? 'Sincronizando…' : 'Sincronizado';
+  const detail = state === 'offline' ? 'Reintentar' : state === 'syncing' ? '' : ago;
+  const title = state === 'offline'
+    ? 'No hay conexión con el servidor. Los cambios no se guardarán hasta que vuelva. Pulsa para reintentar.'
+    : `Datos ${lastSync ? `actualizados a las ${formatClock(lastSync)}` : 'cargados'}. Pulsa para sincronizar ahora.`;
+  return <button type="button" className="sync-status" data-state={state} onClick={onSync} disabled={state === 'syncing'}
+    title={title} aria-label={`${label}${detail ? `, ${detail}` : ''}`}>
+    {state === 'offline' ? <CloudOff size={14} aria-hidden="true"/> : <i aria-hidden="true"/>}
+    <span className="sync-label">{label}</span>
+    {detail && <small>{detail}</small>}
+  </button>;
+}
+
+export function Topbar({ module, user, sync, loading, onRefresh, onMenu, menuOpen, onSignOut, onPalette }) {
   const Icon = module.icon;
   const [spin, setSpin] = useState(0);
-  const status = { online: 'API conectada', checking: 'Verificando API', offline: 'API desconectada' }[apiStatus];
   return <header className="topbar">
     <div className="topbar-heading">
       <button className="icon-button mobile-menu" aria-label="Menú principal" aria-expanded={menuOpen} onClick={onMenu}><Menu size={20}/></button>
@@ -97,7 +114,7 @@ export function Topbar({ module, user, apiStatus, loading, onRefresh, onMenu, me
       <button type="button" className="palette-trigger" onClick={onPalette} aria-label="Ir a un módulo">
         <Search size={16} aria-hidden="true"/><span>Ir a un módulo…</span><kbd>{shortcut('K')}</kbd>
       </button>
-      <span className="status" data-status={apiStatus} title={status}><i aria-hidden="true"/><span>{status}</span></span>
+      <SyncStatus state={sync.state} lastSync={sync.lastSync} onSync={() => { setSpin(value => value + 1); onRefresh(); }}/>
       <button className={`icon-button refresh-button ${loading ? 'is-loading' : ''}`} key={spin}
         onClick={() => { setSpin(value => value + 1); onRefresh(); }} title="Actualizar datos" aria-label="Actualizar datos"><RefreshCw size={18}/></button>
       <button className="icon-button logout-button" onClick={onSignOut} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={18}/></button>
