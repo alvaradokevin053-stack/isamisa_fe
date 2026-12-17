@@ -45,6 +45,6 @@ export function matchInventoryLabel(rawValue, lines, productById) {
   let matches = lines.filter(line => equals(line.snapshot_code));
   if (!matches.length) matches = lines.filter(line => equals(productById.get(line.product_id)?.alternate_code));
   if (matches.length === 1) return { line: matches[0] };
-  return { error: matches.length ? `El código ${code} coincide con varios productos de esta toma. Usa el SKU de la etiqueta QR.`
-    : `El producto ${code} no pertenece a esta toma de inventario.` };
+  if (matches.length) return { error: `El código ${code} coincide con varios productos de esta toma. Usa el SKU de la etiqueta QR.` };
+  return { error: `El producto ${code} no pertenece a esta toma de inventario.`, missingCode: code.trim() };
 }

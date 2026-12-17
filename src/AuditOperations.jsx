@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowLeft, ArrowRight, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, ClipboardCheck, ClipboardList, Clock, Download, FileSpreadsheet, FileText, Gauge, History,
-  Images, Info, ListChecks, Lock, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
-  ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X
+  Images, Info, ListChecks, Lock, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
+  ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X, Zap
 } from 'lucide-react';
 import { api, apiUpload, apiUrl } from './api';
 import { warehouseAuditCriteria } from './auditCriteria';
@@ -17,6 +17,9 @@ import ProductPhotoGallery from './ProductPhotoGallery';
 import ProductPhotoPreview from './ProductPhotoPreview';
 import { notifyProductPhotos, useProductPhotos } from './productPhotos';
 import { matchInventoryLabel } from './inventoryLabels';
+import AuditAddProduct from './AuditAddProduct';
+import AuditQuickCount from './AuditQuickCount';
+import { isCountedQuantity } from './auditInputs';
 
 const AUDIT_LINES_PER_PAGE = 100;
 const workflowSteps = ['Toma de inventario', 'Evaluación de almacenes', 'Conciliación', 'Cierre'];
@@ -29,6 +32,27 @@ const reasons = [
   'ERROR DE REGISTRO', 'PRODUCTO DETERIORADO', 'FALLA DE FABRICA',
   'VENCIDO', 'ERROR SISTEMA', 'OTROS'
 ];
+
+// Los filtros usan lo guardado, no los borradores: así una fila no desaparece mientras se escribe.
+const countFilters = [
+  ['TODOS', 'Todos', () => true],
+  ['PENDIENTES', 'Pendientes', line => !isCountedQuantity(line.physical_qty)],
+  ['DIFERENCIAS', 'Con diferencia', line => isCountedQuantity(line.physical_qty) && Number(line.physical_qty) !== Number(line.system_qty)],
+  ['CONFORMES', 'Conformes', line => isCountedQuantity(line.physical_qty) && Number(line.physical_qty) === Number(line.system_qty)]
+];
+const reconciliationFilters = [
+  ['TODAS', 'Todas', () => true],
+  ['DIFERENCIAS', 'Con diferencia', line => Number(line.difference || 0) !== 0],
+  ['SIN_CLASIFICAR', 'Sin clasificar', line => Number(line.difference || 0) !== 0 && !String(line.reason || '').trim()]
+];
+
+function FilterChips({ label, filters, value, counts, onChange, disabled = false }) {
+  return <div className="audit-filter-chips" role="radiogroup" aria-label={label}>
+    {filters.map(([key, text]) => <button key={key} type="button" role="radio" aria-checked={value === key}
+      className={value === key ? 'selected' : ''} disabled={disabled} onClick={() => onChange(key)}>
+      {text}<em>{counts[key]}</em></button>)}
+  </div>;
+}
 
 const initialScores = () => warehouseAuditCriteria.flatMap((group, groupIndex) =>
   group.items.map((item, itemIndex) => ({
@@ -61,10 +85,6 @@ function statusLabel(status) {
 
 function currency(value, code) {
   return `${code} ${Number(value || 0).toLocaleString('es-PE', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
-}
-
-function isCountedQuantity(value) {
-  return value != null && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
 }
 
 function varianceStatus(physicalQty, systemQty) {
@@ -111,8 +131,11 @@ export default function AuditOperations({
   const { photos: referencePhotos } = useProductPhotos(scanTarget?.productId);
   const referencePhoto = referencePhotos?.[0];
   const [exportingExcel, setExportingExcel] = useState(false);
-  const [addingProduct, setAddingProduct] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [addProduct, setAddProduct] = useState(null);
+  const [registerCode, setRegisterCode] = useState('');
+  const [quickLineId, setQuickLineId] = useState(null);
+  const [lineFilter, setLineFilter] = useState('TODOS');
+  const [reconFilter, setReconFilter] = useState('TODAS');
   const [completingCount, setCompletingCount] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [editingReconciliationLine, setEditingReconciliationLine] = useState(null);
@@ -141,24 +164,38 @@ export default function AuditOperations({
     const index = lines.findIndex(candidate => candidate.id === line.id);
     if (index === -1) return;
     setLineSearch('');
+    setLineFilter('TODOS');
     setLinePage(Math.floor(index / AUDIT_LINES_PER_PAGE) + 1);
     setSelectedLine(line.id);
     setScanTarget({ id: line.id, productId: line.product_id, code: line.snapshot_code, description: line.snapshot_description });
+    // Con el conteo rápido abierto, el producto escaneado pasa a ser la ficha actual.
+    setQuickLineId(current => current == null ? null : line.id);
   }, []);
+  const auditStatus = selectedAudit?.status;
   const selectScannedProduct = useCallback(value => {
-    const { line, error } = matchInventoryLabel(value, auditLines, productById);
+    const { line, error, missingCode } = matchInventoryLabel(value, auditLines, productById);
+    if (missingCode && auditStatus === 'EN_PROCESO') {
+      setCameraOpen(false);
+      setAddProduct({ term: missingCode, scanned: true });
+      return '';
+    }
     if (error) return error;
     focusCountLine(line, auditLines);
     setCameraOpen(false);
     return '';
-  }, [auditLines, productById, focusCountLine]);
+  }, [auditLines, productById, focusCountLine, auditStatus]);
   const selectedSubwarehouses = auditSubwarehouses.filter(item =>
     Number(item.warehouse_id) === Number(auditForm.warehouse_id) && item.active
   );
-  const alreadyAdded = useMemo(() => new Set(auditLines.map(line => line.product_id)), [auditLines]);
+  const lineFilterCounts = useMemo(() => Object.fromEntries(countFilters.map(([key, , test]) =>
+    [key, auditLines.filter(test).length])), [auditLines]);
+  const reconFilterCounts = useMemo(() => Object.fromEntries(reconciliationFilters.map(([key, , test]) =>
+    [key, auditLines.filter(test).length])), [auditLines]);
   const filteredLines = useMemo(() => {
     const term = lineSearch.trim().toLocaleLowerCase();
+    const matchesFilter = countFilters.find(([key]) => key === lineFilter)?.[2] || (() => true);
     return auditLines.filter(line => {
+      if (!matchesFilter(line)) return false;
       if (!term) return true;
       const product = productById.get(line.product_id);
       return [
@@ -166,26 +203,23 @@ export default function AuditOperations({
         product?.alternate_code, product?.brand, product?.model, product?.serial
       ].some(value => String(value || '').toLocaleLowerCase().includes(term));
     });
-  }, [auditLines, lineSearch, productById]);
+  }, [auditLines, lineSearch, lineFilter, productById]);
   const pageCount = Math.max(1, Math.ceil(filteredLines.length / AUDIT_LINES_PER_PAGE));
   const currentLinePage = Math.min(linePage, pageCount);
   const visibleLines = filteredLines.slice(
     (currentLinePage - 1) * AUDIT_LINES_PER_PAGE,
     currentLinePage * AUDIT_LINES_PER_PAGE
   );
-  const auditPageCount = Math.max(1, Math.ceil(auditLines.length / AUDIT_LINES_PER_PAGE));
+  const reconLines = useMemo(() => {
+    const matchesFilter = reconciliationFilters.find(([key]) => key === reconFilter)?.[2] || (() => true);
+    return auditLines.filter(matchesFilter);
+  }, [auditLines, reconFilter]);
+  const auditPageCount = Math.max(1, Math.ceil(reconLines.length / AUDIT_LINES_PER_PAGE));
   const currentAuditPage = Math.min(linePage, auditPageCount);
-  const visibleAuditLines = auditLines.slice(
+  const visibleAuditLines = reconLines.slice(
     (currentAuditPage - 1) * AUDIT_LINES_PER_PAGE,
     currentAuditPage * AUDIT_LINES_PER_PAGE
   );
-  const filteredProducts = useMemo(() => {
-    const term = addingProduct.trim().toLocaleLowerCase();
-    if (!term) return [];
-    return products.filter(product => !alreadyAdded.has(product.id) &&
-      [product.code, product.description, product.family, product.alternate_code, product.brand, product.model, product.serial]
-        .some(value => String(value || '').toLocaleLowerCase().includes(term))).slice(0, 10);
-  }, [addingProduct, alreadyAdded, products]);
 
   useEffect(() => {
     setCountDrafts(new Map());
@@ -195,6 +229,10 @@ export default function AuditOperations({
     setSelectedLine(null);
     setCameraOpen(false);
     setRegisterOpen(false);
+    setAddProduct(null);
+    setQuickLineId(null);
+    setLineFilter('TODOS');
+    setReconFilter('TODAS');
     setEvidenceLine(null);
     setEvidenceNotice('');
     setGallery(null);
@@ -206,7 +244,8 @@ export default function AuditOperations({
     const frame = requestAnimationFrame(() => {
       const quantity = document.getElementById(`physical-${scanTarget.id}`);
       const field = quantity?.disabled ? document.getElementById(`confirm-${scanTarget.id}`) : quantity;
-      field?.scrollIntoView({ block: 'nearest', inline: 'center' });
+      // Al centro, para que la barra fija inferior no tape la fila.
+      field?.scrollIntoView({ block: 'center', inline: 'center' });
       field?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
@@ -355,22 +394,31 @@ export default function AuditOperations({
     }
   }
 
-  async function addSelectedProduct(productId) {
-    if (!selectedAudit) return;
-    setAdding(true);
-    try {
-      await api(`/api/audits/${selectedAudit.id}/lines`, {
-        method:'POST', body:JSON.stringify({product_id:productId})
-      });
-      setAddingProduct('');
-      await openAudit(selectedAudit);
-      setHistoryVersion(version=>version+1);
-      setError('Producto agregado a la auditoría.');
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      setAdding(false);
-    }
+  // Los errores vuelven al diálogo para que la persona no pierda lo que escribió.
+  async function addProductToCount(product, extras) {
+    const line = await api(`/api/audits/${selectedAudit.id}/lines`, {
+      method: 'POST', body: JSON.stringify({ product_id: product.id, ...extras })
+    });
+    setAddProduct(null);
+    const updatedLines = await openAudit(selectedAudit);
+    setHistoryVersion(version => version + 1);
+    if (updatedLines) focusCountLine(line, updatedLines);
+    setError(extras.physical_qty == null
+      ? `Producto ${line.snapshot_code} agregado a la toma. Registra su conteo físico.`
+      : `Producto ${line.snapshot_code} agregado con ${extras.physical_qty} unidades contadas.`);
+  }
+
+  function openRegisterNew(term) {
+    setAddProduct(null);
+    setRegisterCode(term);
+    setRegisterOpen(true);
+  }
+
+  function openQuickCount() {
+    const first = filteredLines.find(line => !isCountedQuantity(countDrafts.get(line.id)?.physical_qty ?? line.physical_qty)) || filteredLines[0];
+    if (!first) return;
+    setScanTarget(null);
+    setQuickLineId(first.id);
   }
 
   async function registerProduct(product) {
@@ -379,6 +427,7 @@ export default function AuditOperations({
     });
     const updatedLines = await openAudit(selectedAudit);
     setRegisterOpen(false);
+    setRegisterCode('');
     setHistoryVersion(version => version + 1);
     if (updatedLines) {
       focusCountLine(line, updatedLines);
@@ -644,30 +693,48 @@ export default function AuditOperations({
 
     {currentStep===0&&<section className="audit-stage">
       <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3><p>Registra cantidades, condición y evidencia de cada producto.</p></div></div><div className="audit-toolbar-actions">
-        <button type="button" className="secondary audit-scan-button" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
-        <button type="button" className="secondary" onClick={() => setRegisterOpen(true)} disabled={completingCount}><Plus size={16}/> Registrar producto</button>
+        {selectedAudit.status==='EN_PROCESO'&&<>
+          <button type="button" className="primary audit-quick-button" onClick={openQuickCount} disabled={completingCount||!filteredLines.length}><Zap size={16}/> Conteo rápido</button>
+          <button type="button" className="secondary audit-scan-button" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
+          <button type="button" className="secondary" onClick={() => setAddProduct({ term: '', scanned: false })} disabled={completingCount}><PackagePlus size={16}/> Agregar producto</button>
+        </>}
       </div></div>
       <div className="audit-kpis"><AuditKpi icon={Gauge} label="ERI" value={`${liveCount.eri.toFixed(2)}%`} meter={liveCount.eri}/><AuditKpi icon={ListChecks} label="Contados" value={`${liveCount.counted} / ${auditLines.length}`} meter={countedPct} announce/><AuditKpi icon={Clock} label="Pendientes" value={liveCount.pending} tone="warn"/><AuditKpi icon={TrendingDown} label="Faltantes" value={liveCount.shortage} tone="bad"/><AuditKpi icon={TrendingUp} label="Excedentes" value={liveCount.surplus} tone="info"/><AuditKpi icon={PackageX} label="Fallados" value={liveCount.failed}/></div>
       <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span className="audit-count-chip">{filteredLines.length} productos</span></div>
+      <FilterChips label="Filtrar productos por estado de conteo" filters={countFilters} value={lineFilter} counts={lineFilterCounts}
+        onChange={value=>{setLineFilter(value);setLinePage(1);setScanTarget(null)}}/>
       {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong><span>Registra el conteo físico en la fila seleccionada.</span></div>
         {referencePhoto && <button type="button" className="catalog-reference" onClick={() => setGallery({ ...scanTarget, id: scanTarget.productId })} aria-label={`Ver fotos de ${scanTarget.code}`}><img src={apiUrl(referencePhoto.url)} alt={`Foto principal de ${scanTarget.code}`}/></button>}
       </div>}
       {evidenceNotice && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><Check size={17}/></span><strong>{evidenceNotice}</strong></div>}
-      <p className="audit-count-scroll-hint">Desliza la tabla para completar todos los campos.</p>
-      {selectedAudit.audit_type!=='GENERAL'&&selectedAudit.status==='EN_PROCESO'&&<div className="audit-add-product"><Search size={16}/><input value={addingProduct} onChange={event=>setAddingProduct(event.target.value)} placeholder="Añadir producto por código o descripción"/>{filteredProducts.length>0&&<div className="audit-product-suggestions">{filteredProducts.map(product=><button type="button" key={product.id} disabled={adding} onClick={()=>addSelectedProduct(product.id)}><b>{product.code}</b><span>{product.description}</span></button>)}</div>}</div>}
-      <div className="audit-stock-source"><Info size={15}/><span>Los productos y saldos se toman automáticamente de la última base de data maestra de esta ubicación.</span></div>
+      <p className="audit-count-scroll-hint">Enter en Físico pasa al siguiente producto. En tableta o teléfono usa <b>Conteo rápido</b> para llenar un producto a la vez.</p>
+      <div className="audit-stock-source"><Info size={15}/><span>Se cuentan los SKU con stock en la última base de esta ubicación. ¿Encontraste un producto sin stock en sistema? Usa <b>Agregar producto</b> o escanéalo.</span></div>
       <div className="audit-count-legend" aria-hidden="true"><span className="exact">Conforme</span><span className="shortage">Faltante</span><span className="surplus">Excedente</span><span className="pending">Pendiente</span></div>
+      {quickLineId!=null
+        ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b><span>La tabla se actualiza al cerrar el conteo rápido.</span></div></div>
+        : <>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
       <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Ubicación</th><th>Lote</th><th>Notas</th><th>Evidencia</th><th><span className="sr-only">Guardar</span></th></tr></thead><tbody>{visibleLines.map(line=>
         <AuditCountRow key={line.id} line={line} disabled={selectedAudit.status!=='EN_PROCESO'} selected={selectedLine===line.id}
           draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine} onAttachEvidence={setEvidenceLine}
           onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}/>
-      )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b><span>Revisa el término de búsqueda o escanea la etiqueta del producto.</span></div></td></tr>}</tbody></table></div>
+      )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b><span>{lineFilter!=='TODOS'?'Ningún producto cumple el filtro seleccionado.':'Revisa el término de búsqueda o escanea la etiqueta del producto.'}</span></div></td></tr>}</tbody></table></div>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage} hideWhenSingle/>
+      </>}
+      {quickLineId!=null && selectedAudit.status === 'EN_PROCESO' &&
+        <AuditQuickCount lines={filteredLines} lineId={quickLineId} onNavigate={setQuickLineId} drafts={countDrafts} onDraftChange={updateCountDraft}
+          countLine={countLine} setError={setError} reasons={reasons} reasonLabel={reconciliationReasonLabel}
+          counted={liveCount.counted} total={auditLines.length} onScan={() => setCameraOpen(true)} onAttachEvidence={setEvidenceLine}
+          onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}
+          onClose={() => { setQuickLineId(null); setScanTarget(null); }}/>}
+      {addProduct && selectedAudit.status === 'EN_PROCESO' &&
+        <AuditAddProduct products={products} lines={auditLines} initialTerm={addProduct.term} scanned={addProduct.scanned}
+          onAdd={addProductToCount} onRegisterNew={openRegisterNew}
+          onGoToLine={line => { setAddProduct(null); focusCountLine(line, auditLines); }} onClose={() => setAddProduct(null)}/>}
+      {registerOpen && selectedAudit.status === 'EN_PROCESO' &&
+        <AuditProductForm initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
       {cameraOpen && selectedAudit.status === 'EN_PROCESO' &&
         <InventoryScanner onScan={selectScannedProduct} onClose={() => setCameraOpen(false)}/>}
-      {registerOpen && selectedAudit.status === 'EN_PROCESO' &&
-        <AuditProductForm onRegister={registerProduct} onClose={() => setRegisterOpen(false)}/>}
       {evidenceLine && selectedAudit.status === 'EN_PROCESO' &&
         <AuditEvidenceForm line={evidenceLine} onUpload={uploadLineEvidence} onClose={() => setEvidenceLine(null)}/>}
       {gallery && <ProductPhotoGallery product={gallery} onClose={() => setGallery(null)}/>}
@@ -714,9 +781,11 @@ export default function AuditOperations({
       <div className="audit-reconciliation-guidance"><Info size={17}/><div><b>Decisión del auditor por producto</b><span>Selecciona “Editar decisión” para clasificar cruces de stock, faltantes, fallas de fábrica u otros resultados y dejar una observación. El conteo físico y el inventario maestro no se modifican.</span></div></div>
       <h4 className="audit-subheading"><Scale size={16}/> Valorizado de diferencias</h4><ValuationTable valuation={valuation}/>
       <h4 className="audit-subheading"><ListChecks size={16}/> Decisiones por producto</h4>
-      <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={auditLines.length} onPageChange={setLinePage}/>
-      <div className="table-wrap audit-table audit-reconciliation-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Lote</th><th>Resultado</th><th>Condición</th><th>Observación</th><th>Acción</th></tr></thead><tbody>{visibleAuditLines.map(line=><AuditReconciliationRow key={line.id} line={line} onSave={saveReconciliation} onEditingChange={setEditingReconciliationLine} editingDisabled={editingReconciliationLine!==null&&editingReconciliationLine!==line.id}/>)}</tbody></table></div>
-      <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={auditLines.length} onPageChange={setLinePage} hideWhenSingle/>
+      <FilterChips label="Filtrar decisiones por producto" filters={reconciliationFilters} value={reconFilter} counts={reconFilterCounts}
+        disabled={editingReconciliationLine!==null} onChange={value=>{setReconFilter(value);setLinePage(1)}}/>
+      <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={reconLines.length} onPageChange={setLinePage}/>
+      <div className="table-wrap audit-table audit-reconciliation-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Lote</th><th>Resultado</th><th>Condición</th><th>Observación</th><th>Acción</th></tr></thead><tbody>{visibleAuditLines.map(line=><AuditReconciliationRow key={line.id} line={line} onSave={saveReconciliation} onEditingChange={setEditingReconciliationLine} editingDisabled={editingReconciliationLine!==null&&editingReconciliationLine!==line.id}/>)}{!reconLines.length&&<tr className="audit-empty-row"><td colSpan="9"><div className="audit-empty-state"><CircleCheck size={22}/><b>{reconFilter==='SIN_CLASIFICAR'?'Todas las diferencias están clasificadas.':'No hay productos para mostrar.'}</b><span>Cambia el filtro para ver el resto de productos.</span></div></td></tr>}</tbody></table></div>
+      <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={reconLines.length} onPageChange={setLinePage} hideWhenSingle/>
       <div className="audit-action-footer audit-sticky-footer"><span>{editingReconciliationLine!==null?'Guarda o cancela la edición activa para continuar.':'Las decisiones de cada producto quedarán registradas en la trazabilidad.'}</span><button className="primary" disabled={editingReconciliationLine!==null} onClick={prepareClose}>Completar conciliación <ArrowRight size={16}/></button></div>
     </section>}
 
@@ -748,6 +817,11 @@ function AuditReconciliationRow({line, onSave, onEditingChange, editingDisabled}
   const [difference, setDifference] = useState(line.difference ?? 0);
   const [lot, setLot] = useState(line.lot || '');
   const [saving, setSaving] = useState(false);
+  const resultRef = useRef(null);
+
+  useEffect(() => {
+    if (editing) resultRef.current?.focus();
+  }, [editing]);
 
   useEffect(() => {
     if (!editing) {
@@ -793,7 +867,7 @@ function AuditReconciliationRow({line, onSave, onEditingChange, editingDisabled}
       ? <input aria-label={`Lote de ${line.snapshot_code}`} value={lot} maxLength={80} onChange={event=>setLot(event.target.value)} disabled={saving}/>
       : line.lot||'—'}</td>
     <td data-label="Resultado">{editing
-      ? <select aria-label={`Resultado de ${line.snapshot_code}`} value={reason} onChange={event=>{
+      ? <select ref={resultRef} aria-label={`Resultado de ${line.snapshot_code}`} value={reason} onChange={event=>{
         setReason(event.target.value);
         if (event.target.value === 'FALLA DE FABRICA') setCondition('FALLADO');
       }}>
@@ -903,9 +977,9 @@ function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError
     variance === 'Excedente' ? 'surplus' : variance === 'Conforme' ? 'exact' : 'pending';
 
   return <tr className={`audit-line-${varianceClass}${selected?' audit-row-selected':''}${countConfirmed?' is-confirmed':''}`}>
-    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><ProductPhotoPreview productId={line.product_id} code={line.snapshot_code} name={line.snapshot_description}><small>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small></ProductPhotoPreview></div></td>
+    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><ProductPhotoPreview productId={line.product_id} code={line.snapshot_code} name={line.snapshot_description}><small>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small>{Number(line.system_qty)===0&&<em className="audit-zero-badge">Sin stock en sistema</em>}</ProductPhotoPreview></div></td>
     <td data-label="Sistema" className="audit-num audit-system-qty">{line.system_qty}</td>
-    <td data-label="Físico" className="audit-physical-col"><input id={`physical-${line.id}`} className="audit-physical-input" aria-label={`Conteo físico de ${line.snapshot_code}`} type="number" inputMode="decimal" min="0" step="any" placeholder="—" value={physicalQty} onChange={changePhysicalQty} disabled={disabled||countConfirmed}/></td>
+    <td data-label="Físico" className="audit-physical-col"><input id={`physical-${line.id}`} className="audit-physical-input" aria-label={`Conteo físico de ${line.snapshot_code}`} type="number" inputMode="decimal" min="0" step="any" placeholder="—" value={physicalQty} onChange={changePhysicalQty} onKeyDown={jumpToNextPhysical} disabled={disabled||countConfirmed}/></td>
     <td data-label="Diferencia">{difference==null?<span className="audit-variance pending">Pendiente</span>:<b className={`stock-difference ${difference<0?'negative':difference>0?'positive':'exact'}`}>{difference>0?'+':''}{difference}</b>}</td>
     <td data-label="Condición"><span className={`audit-variance ${varianceClass}`}>{variance}</span></td>
     <td data-label="Estado físico"><select aria-label={`Estado físico de ${line.snapshot_code}`} value={condition} onChange={event=>{setCondition(event.target.value);updateDraft({condition:event.target.value})}} disabled={disabled||countConfirmed}><option value="NORMAL">Normal</option><option value="FALLADO">Fallado</option></select></td>
@@ -917,6 +991,18 @@ function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError
       <button type="button" className="secondary compact-btn" onClick={() => onViewPhotos(line)}><Images size={15}/> Ver fotos</button></div></td>
     <td className="audit-action-cell audit-save-col"><button className={`secondary audit-save-button${countConfirmed?' confirmed':''}`} disabled={disabled} onClick={saveCount}><Save size={15}/>{countConfirmed?'Guardar conformidad':'Guardar'}</button></td>
   </tr>;
+}
+
+// Enter baja al siguiente producto y Shift+Enter sube, como en una hoja de cálculo.
+function jumpToNextPhysical(event) {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  const fields = [...document.querySelectorAll('.audit-count-table .audit-physical-input:not(:disabled)')];
+  const target = fields[fields.indexOf(event.currentTarget) + (event.shiftKey ? -1 : 1)];
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  target.select();
+  target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
 }
 
 function PaginationControls({page, pageSize, totalItems, onPageChange, hideWhenSingle=false}) {
