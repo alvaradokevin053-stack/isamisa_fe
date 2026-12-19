@@ -284,9 +284,9 @@ export function evolutionChart(view, rules) {
       { label: `Meta ${decimal(meta, 0)} %`, color: palette.meta, shape: 'dash' }],
     height: 300,
     note: withInitial
-      ? 'La línea gris discontinua es el ERI inicial: el resultado del primer conteo, antes de los reconteos. Haz clic en un mes para ver solo ese periodo.'
-      : 'Haz clic en un mes para ver solo ese periodo.',
-    empty: 'No hay auditorías cerradas en este periodo. Amplía el rango para ver la evolución.',
+      ? 'Línea discontinua: ERI inicial (primer conteo).'
+      : null,
+    empty: 'No hay auditorías cerradas en este periodo.',
     option: hasData ? {
       grid: { ...grid, right: 92, top: 30 },
       tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: palette.border } }, formatter: tooltipText },
@@ -349,7 +349,7 @@ export function warehouseChart(view, rules) {
     legend: [{ label: 'Cierre anterior', color: palette.previous, shape: 'ring' }, { label: 'Actual', color: palette.eri, shape: 'dot' },
       { label: `Meta ${decimal(meta, 0)} %`, color: palette.meta, shape: 'dash' }],
     height,
-    note: `El punto azul es el resultado actual y el círculo gris, el del cierre anterior. Haz clic en una fila para filtrar todo el dashboard por ese ${noun}.`,
+    note: 'Punto azul: resultado actual · círculo gris: cierre anterior.',
     empty: 'Todavía no hay auditorías con líneas contadas en esta selección.',
     option: rows.length ? {
       grid: { ...grid, top: 28, right: rows.length > 14 ? 20 : 8 },
@@ -427,7 +427,7 @@ export function heatmapChart(view, rules) {
       { label: 'Sin auditoría', color: heat.none.fill, shape: 'square', bordered: true },
     ],
     height,
-    note: 'Valores en %. Haz clic en una celda para ver ese mes y ese ' + noun + '.',
+    note: 'Valores en %.',
     empty: 'No hay auditorías cerradas en este periodo para armar el mapa.',
     option: hasData ? {
       grid: { ...grid, top: 8, right: 8 },
@@ -477,8 +477,8 @@ export function deviationChart(kind, view) {
     legend: [{ label: 'Faltantes', color: palette.short }, { label: 'Excedentes', color: palette.over }],
     height,
     note: byFamily
-      ? 'Montos de la última auditoría de cada ubicación. Haz clic en una familia para filtrar el dashboard.'
-      : 'Montos de la última auditoría de cada ubicación. El neto resta los faltantes a los excedentes.',
+      ? 'Montos de la última auditoría de cada ubicación.'
+      : 'Montos de la última auditoría de cada ubicación. Neto = excedentes − faltantes.',
     empty: `No hay diferencias valorizadas en ${symbol} para esta selección.`,
     option: has ? {
       grid: { ...grid, top: 8, right: 8 },

@@ -78,7 +78,7 @@ export function ChangePasswordScreen({ user, onComplete }) {
   return <main className="auth-page">
     <section className="auth-card">
       <AuthBrand/>
-      <div className="auth-heading"><span>¡Bienvenido, {user.display_name}!</span><h1>{user.must_change_password ? 'Actualiza tu contraseña' : 'Cambiar contraseña'}</h1><p>{user.must_change_password ? 'Por seguridad, establece una contraseña personal para activar tu cuenta.' : 'Confirma tu contraseña actual y registra una nueva.'}</p></div>
+      <div className="auth-heading"><span>¡Bienvenido, {user.display_name}!</span><h1>{user.must_change_password ? 'Actualiza tu contraseña' : 'Cambiar contraseña'}</h1><p>{user.must_change_password ? 'Establece una contraseña personal para activar tu cuenta.' : 'Confirma tu contraseña actual y registra una nueva.'}</p></div>
       <form className="auth-form" onSubmit={submit}>
         {!user.must_change_password && <label className="field"><span>Contraseña actual</span><input type="password" autoComplete="current-password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} required/></label>}
         <label className="field"><span>Nueva contraseña</span><input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={event => setNewPassword(event.target.value)} required/><small>Mínimo 8 caracteres.</small></label>

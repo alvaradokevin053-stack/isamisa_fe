@@ -122,7 +122,7 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
   const partial = finite(eri.compared) && finite(eri.locations) && Number(eri.compared) < Number(eri.locations);
   const deltaTitle = partial
     ? `Compara ${integer(Number(eri.compared))} de ${integer(Number(eri.locations))} ubicaciones: el resto no tiene un cierre anterior.`
-    : 'Compara las mismas ubicaciones con su cierre anterior del mismo tipo.';
+    : 'Frente al cierre anterior del mismo tipo.';
   const initial = finite(eri.initial) ? Number(eri.initial) : null;
   const reconciled = finite(eri.reconciled) ? Number(eri.reconciled) : null;
 
@@ -224,7 +224,7 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
               <strong>Avance {percentage(progress)}</strong> · {integer(counted)} de {plural(planned, 'línea contada', 'líneas contadas')}
             </p>
           </> : <div className="ii-summary-empty">
-            <p>No hay líneas programadas en esta selección. Amplía el periodo o quita algún filtro.</p>
+            <p>No hay líneas programadas en esta selección.</p>
             {outcome && onFilter && <button type="button" className="ii-link" onClick={() => filter({ outcome: '' })}>Ver todas las líneas</button>}
           </div>}
         </div>

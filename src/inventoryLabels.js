@@ -1,19 +1,24 @@
+// Contenido corto: menos m\u00f3dulos en el QR, que se lee m\u00e1s r\u00e1pido incluso en etiquetas peque\u00f1as.
+// El esc\u00e1ner solo necesita `type` y `code`; las etiquetas anteriores (con descripci\u00f3n) se siguen leyendo.
 export function getQrPayload(product, location) {
-  return JSON.stringify({
-    type: 'inventory-product',
-    code: product.code,
-    description: product.description || '',
-    unit: product.unit || '',
-    location: { code: location.code, name: location.label }
-  });
+  return JSON.stringify({ type: 'inventory-product', code: product.code, location: location.code });
 }
 
+// Lee el c\u00f3digo de producto de una etiqueta QR de inventario; si el texto no es una etiqueta, lo devuelve tal cual.
+export function codeFromLabelText(value) {
+  const text = String(value ?? '').trim();
+  if (!text.startsWith('{')) return text;
+  try {
+    const payload = JSON.parse(text);
+    return payload?.type === 'inventory-product' && typeof payload.code === 'string' ? payload.code.trim() : text;
+  } catch {
+    return text;
+  }
+}
+
+// Las etiquetas impresas antes llevaban un c\u00f3digo de barras CODE 128 "SKU|U.M.|ubicaci\u00f3n".
 function barcodeText(value) {
   return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '');
-}
-
-export function getBarcodePayload(product, location) {
-  return [product.code, product.unit || '', location.code || ''].map(barcodeText).join('|');
 }
 
 function codeKey(value) {

@@ -151,7 +151,7 @@ export function Matrix({ rows = [], columns = [], rules = defaults, open, export
     <header className="ii-card-head">
       <div>
         <h3 id={`${id}-title`}>Matriz de desempeño por ubicación</h3>
-        <p>Última auditoría de cada ubicación frente a su cierre anterior del mismo tipo.</p>
+        <p>Última auditoría frente al cierre anterior del mismo tipo.</p>
       </div>
       <div className="ii-matrix-tools">
         {expanded ? <>
@@ -214,7 +214,7 @@ export function Matrix({ rows = [], columns = [], rules = defaults, open, export
             {!filtered.length && <tr className="ii-matrix-empty"><td colSpan={activeColumns.length + 1}>
               {rows.length ? <>Ninguna ubicación coincide con los filtros de la tabla.{' '}
                 <button type="button" className="ii-link" onClick={() => { setFilters({}); setPage(0); }}>Limpiar los filtros de la tabla</button></>
-                : 'No hay auditorías en esta selección. Amplía el periodo o quita algún filtro para ver la matriz.'}
+                : 'No hay auditorías en esta selección.'}
             </td></tr>}
           </tbody>
         </table>

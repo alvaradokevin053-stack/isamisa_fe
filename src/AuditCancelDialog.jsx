@@ -31,7 +31,7 @@ export default function AuditCancelDialog({ audit, location, stage, progress, cl
   }
 
   return <SettingsDialog title={`Anular ${audit.number}`} busy={busy} onClose={onClose}
-    description="Úsalo cuando la toma se creó por error. La anulación es definitiva."
+    description="La anulación es definitiva."
     footer={<>
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>Volver</button>
       <button type="submit" form="audit-cancel-form" className="primary settings-danger" disabled={!ready || busy}>
@@ -45,8 +45,8 @@ export default function AuditCancelDialog({ audit, location, stage, progress, cl
       </div>
       <ul className="audit-cancel-effects">
         <li><Check size={14}/> No podrá continuarse ni modificarse.</li>
-        <li><Check size={14}/> Deja de contar en el Dashboard 360° y en los reportes.</li>
-        <li><Check size={14}/> La ubicación queda libre para crear la toma correcta.</li>
+        <li><Check size={14}/> No se incluye en el Dashboard 360° ni en los reportes.</li>
+        <li><Check size={14}/> La ubicación queda libre para una nueva toma.</li>
         <li><Check size={14}/> Se conserva con sus conteos e historial, solo para consulta.</li>
       </ul>
       <fieldset className="audit-cancel-reasons">

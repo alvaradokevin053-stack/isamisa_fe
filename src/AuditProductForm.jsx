@@ -50,7 +50,7 @@ export default function AuditProductForm({ onRegister, onClose, initialTerm = ''
   return <dialog ref={dialog} className="audit-camera-modal audit-product-modal" aria-labelledby="audit-product-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
     <div className="audit-page-heading"><div><h2 id="audit-product-title">Registrar producto</h2>
-      <p>Se agregará al maestro de productos y al conteo actual con stock de sistema 0. Lo encontrado quedará como sobrante.</p></div></div>
+      <p>Se agrega al maestro y al conteo con stock de sistema 0.</p></div></div>
     <form onSubmit={submit}>
       <div className="form-grid">
         <label className="field"><span>SKU</span><input name="code" value={values.code} onChange={change} maxLength={60} autoComplete="off" required autoFocus={!looksLikeCode}/></label>
@@ -64,7 +64,6 @@ export default function AuditProductForm({ onRegister, onClose, initialTerm = ''
         <legend>Conteo encontrado</legend>
         <div className="field audit-add-qty"><span>Cantidad física</span>
           <QtyStepper value={values.physical_qty} onChange={value => setValues(previous => ({ ...previous, physical_qty: value }))} ariaLabel="Cantidad física encontrada" disabled={saving}/>
-          <small>Opcional: si lo dejas vacío, lo cuentas después en la tabla.</small>
         </div>
         <div className="form-grid">
           <label className="field"><span>Ubicación</span><input name="location_code" value={values.location_code} onChange={change} maxLength={80}/></label>

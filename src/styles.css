@@ -1,11 +1,7 @@
-.audit-reconciliation-guidance{display:flex;flex-direction:column;gap:4px;margin:0 18px 12px;padding:11px 13px;border:1px solid #d5e7f2;border-radius:9px;background:#f4f9fc;color:#315b79;font-size:11px}
-.audit-reconciliation-guidance b{font-size:12px;color:#1c4563}
-.audit-reconciliation-guidance span{line-height:1.5}
 .audit-reconciliation-table table{min-width:1120px}
 .audit-reconciliation-table td select,.audit-reconciliation-table td input{width:100%;min-width:140px;padding:7px 8px;border:1px solid #d5e0e9;border-radius:7px;background:#fff;color:#2d465c;font:11px Montserrat}
 .audit-reconciliation-table td:nth-child(6) select{min-width:100px}
 .audit-reconciliation-actions{display:flex;flex-wrap:wrap;gap:5px;min-width:155px}
-@media(max-width:700px){.audit-reconciliation-guidance{margin-left:12px;margin-right:12px}}
 
 /* Data maestras: catálogo de productos */
 .product-master-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 18px}.product-search{display:flex;align-items:center;gap:8px;flex:1;min-width:260px;border:1px solid var(--border,#dbe2ea);border-radius:10px;padding:9px 12px}.product-search input{border:0;outline:0;flex:1;min-width:100px;background:transparent}.inactive-toggle{display:flex;align-items:center;gap:6px;font-size:13px}.product-form{padding:18px;background:rgba(148,163,184,.06);border:1px solid var(--border,#e2e8f0);border-radius:12px;margin-bottom:16px}.form-heading{grid-column:1/-1;margin:0 0 4px}.field-wide{grid-column:1/-1}.field-wide textarea{font:inherit;border:1px solid var(--border,#dbe2ea);border-radius:8px;padding:10px;resize:vertical}.form-actions{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}.import-products{margin:12px 0 20px}.import-products small,.table-sub{display:block;color:#64748b;font-size:11px;margin-top:3px}.product-list-heading{display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px}.product-list-heading h3{margin:0}.product-list-heading span{color:#64748b;font-size:13px}.product-status{display:inline-block;border-radius:20px;padding:4px 8px;font-size:11px;font-weight:600}.product-status.active{background:#dcfce7;color:#166534}.product-status.inactive{background:#f1f5f9;color:#64748b}.row-actions{display:flex;gap:6px;flex-wrap:wrap}.row-actions button{padding:5px 9px;font-size:12px}
@@ -145,17 +141,15 @@
 .audit-count-table{max-height:62vh;overflow:auto;scroll-padding-inline:12px}
 .audit-count-table table{min-width:1450px}
 .audit-count-table .audit-row-selected td{background:#eff8ff}
-.audit-count-scroll-hint{display:none;font-size:12px;color:#52687c;margin:6px 0 10px}
 .audit-scan-match{display:flex;align-items:center;gap:9px;margin-bottom:10px;padding:10px 12px;border:1px solid #b8e0c5;border-radius:8px;background:#eaf7ef;color:#166534;font-size:12px}
 .audit-scan-match span{display:block;margin-top:3px}
 .audit-count-confirmation{display:flex;align-items:center;gap:4px;color:#577086;font-size:9px;white-space:nowrap}
 .audit-count-confirmation input{min-width:15px;width:15px;height:15px;margin:0;accent-color:#147d56;cursor:pointer}
 .audit-count-table input:not([type="checkbox"]):not([type="file"]),.audit-count-table select{max-width:145px;min-width:90px;padding:7px 8px;border:1px solid #dbe3eb;border-radius:7px;background:#fff;color:#2d465c;font:11px Montserrat}
 .audit-count-table input:not([type="checkbox"]):disabled,.audit-count-table select:disabled{background:#f4f6f8;color:#8998a5}
-@media (pointer:coarse){.audit-count-scroll-hint{display:block}.audit-count-table input:not([type="checkbox"]):not([type="file"]),.audit-count-table select{min-height:40px;font-size:16px}}
+@media (pointer:coarse){.audit-count-table input:not([type="checkbox"]):not([type="file"]),.audit-count-table select{min-height:40px;font-size:16px}}
 .audit-count-table .product-cell{min-width:240px}
 .audit-row-selected{background:#eff8ff}
-.audit-stock-source{margin:0 18px 10px;padding:9px 12px;border:1px solid #d9e8f4;border-radius:8px;background:#f4f9fd;color:#46647d;font-size:10px}
 .audit-variance{display:inline-flex;justify-content:center;min-width:76px;padding:5px 8px;border-radius:7px;font-size:10px;font-weight:800;white-space:nowrap}
 .audit-variance.shortage{background:#ffe8e9;color:#b4232c}
 .audit-variance.surplus{background:#e4f5e9;color:#137344}
@@ -292,90 +286,16 @@
 @media(max-width:1000px){.audit-dashboard-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){.audit-module-shell{padding:12px}.audit-create-form{grid-template-columns:1fr;padding:14px}.audit-field-wide{grid-column:auto}.audit-page-heading{align-items:flex-start;flex-direction:column;padding:14px}.audit-page-heading .primary{align-self:stretch}.audit-history-filters{align-items:stretch;flex-direction:column;padding:12px}.audit-dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}.audit-dashboard-grid{grid-template-columns:1fr;padding:0 12px 12px}.audit-dashboard-filters{flex-direction:column;align-items:stretch;padding:12px}.audit-dashboard-filters select{width:100%}.audit-kpis{padding:0 12px}.audit-action-footer{align-items:stretch;flex-direction:column}.audit-action-footer>div{display:flex;flex-direction:column}.audit-toolbar-actions{width:100%}.audit-toolbar-actions button{flex:1;justify-content:center}.audit-stepper-wrap{padding:8px 12px 9px}.audit-stepper-progress{left:10%;right:10%;top:62px}.audit-stepper li{gap:5px;text-align:center;font-size:9px}.audit-stage .audit-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 12px}.audit-stage-heading{align-items:flex-start;padding:14px;flex-direction:column}.audit-evaluation-form{padding:0 12px}.audit-score-row{grid-template-columns:1fr}.audit-score-row select{width:100%}.audit-valuation-warning,.audit-missing-costs,.audit-closure-stamp,.audit-base-import{margin-left:12px;margin-right:12px}.audit-closure-stamp,.audit-missing-costs,.audit-base-import{align-items:flex-start;flex-direction:column}.audit-closure-kpis{grid-template-columns:1fr}.audit-traceability{margin-left:12px;margin-right:12px}}
 
-/* Etiquetas: diseño adaptable y hojas térmicas */
-.label-module{padding:22px}
-.label-module-heading{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;color:#1c5d86}
-.label-module-heading h2{margin:0 0 5px;color:#123e60;font:800 17px Montserrat}
-.label-location-selectors{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px;align-items:end;margin-bottom:16px}
-.label-location-selectors select{height:39px;border:1px solid #dfe6ed;border-radius:7px;padding:0 10px;background:#fff;color:#23394e;font:12px Montserrat}
-.label-location-selectors select:disabled{background:#f4f6f8;color:#98a5b2}
-.label-inventory-status{display:flex;flex-direction:column;gap:4px;padding:9px 12px;border:1px solid #d8e9df;border-radius:8px;background:#f4faf6;color:#247249;font-size:10px}
-.label-inventory-status b{font-size:11px}
-.label-type-picker{display:flex;gap:8px;margin-bottom:14px}
-.label-type-picker button,.label-size-picker button{display:flex;align-items:center;gap:8px;border:1px solid #dfe7ee;border-radius:8px;background:#fff;color:#526b80;padding:9px 12px;font:600 11px Montserrat;cursor:pointer}
-.label-type-picker button.active,.label-size-picker button.active{border-color:#276f9e;background:#f0f7fc;color:#145581;box-shadow:0 0 0 1px #276f9e}
-.label-size-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:18px}
-.label-size-picker>span{margin-right:3px;color:#526b80;font-size:11px;font-weight:700}
-.label-size-picker button{flex-direction:column;align-items:flex-start;gap:2px;min-width:105px;padding:8px 10px}
-.label-size-picker button b{font-size:11px}
-.label-size-picker button small{color:#8192a2;font-size:9px}
-.label-workspace{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
-.label-product-picker,.label-queue-panel,.label-preview-panel{min-width:0;padding:13px;border:1px solid #e3eaf0;border-radius:10px;background:#fbfcfd}
-.label-preview-panel{grid-column:1/-1}
-.label-search{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid #dce5ed;border-radius:8px;background:white;color:#7c8e9e}
-.label-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#253e54;font:11px Montserrat}
-.label-spin{animation:label-spin .8s linear infinite}
-@keyframes label-spin{to{transform:rotate(360deg)}}
-.label-search-results{max-height:340px;overflow:auto;margin-top:8px}
-.label-search-result{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 2px;border-bottom:1px solid #e9eef2}
-.label-search-result>div{display:flex;flex-direction:column;gap:4px;min-width:0}
-.label-search-result b,.label-queue-product b{overflow:hidden;color:#294a63;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
-.label-search-result span,.label-queue-product small{overflow:hidden;color:#8191a0;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
-.label-add-button,.label-remove-button{display:grid;place-items:center;flex:none;width:29px;height:29px;border:1px solid #dce5ed;border-radius:7px;background:white;color:#1a658f;cursor:pointer}
-.label-add-button:disabled{opacity:.5;cursor:not-allowed}
-.label-results-note{display:block;padding:9px 2px;color:#8898a6;font-size:9px;line-height:1.5}
-.label-section-heading{display:flex;justify-content:space-between;align-items:center;min-height:32px;margin-bottom:7px}
-.label-section-heading h3{margin:0 0 3px;color:#294a63;font:800 12px Montserrat}
-.label-section-heading span{color:#8494a2;font-size:9px}
-.label-queue-list{max-height:355px;overflow:auto}
-.label-queue-item{display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid #e9eef2}
-.label-queue-product{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
-.label-queue-product.active b{color:#1b6a98}
-.label-quantity input{width:48px;height:29px;border:1px solid #dce5ed;border-radius:6px;padding:0 5px;color:#294a63;font:11px Montserrat}
-.label-remove-button{width:28px;height:28px;color:#aa4b4b}
-.label-empty{display:grid;min-height:86px;place-items:center;padding:16px;text-align:center;color:#8a99a7;font-size:10px;line-height:1.6}
-.label-preview-stage{display:flex;justify-content:center;align-items:center;min-height:130px;overflow:auto;padding:12px;margin:2px 0 10px;border:1px dashed #d6e0e8;border-radius:8px;background:repeating-linear-gradient(45deg,#f8fafc,#f8fafc 7px,#f2f5f8 7px,#f2f5f8 14px)}
-.label-preview-canvas{display:grid;flex:none;place-items:start}
-.label-preview-scaled{transform-origin:top left}
-.label-sheet{box-sizing:border-box;display:flex;flex:none;flex-direction:column;gap:var(--label-gap);overflow:hidden;padding:var(--label-padding);border:1px solid #b8c0c8;border-top:1mm solid var(--brand-blue);border-radius:1mm;background:#fff;color:#101820;font-family:Arial,sans-serif}
-.label-heading{display:flex;align-items:center;justify-content:space-between;gap:1mm;min-height:3mm}
-.label-heading img{display:block;width:auto;max-width:45%;height:var(--label-logo-height);object-fit:contain;object-position:left center}
-.label-sku{display:flex;flex-direction:column;align-items:flex-start;gap:.2mm;min-width:0;padding:.5mm 1mm;border:1px solid #dce7f0;border-radius:.7mm;background:#f4f8fc;text-align:left}
-.label-sku small{color:#688097;font-size:var(--label-caption-size);font-weight:700;letter-spacing:.3px}
-.label-sku b{overflow:hidden;color:#123e60;font-size:var(--label-code-size);line-height:1;text-overflow:ellipsis;white-space:nowrap}
-.label-description{display:-webkit-box;overflow:hidden;overflow-wrap:anywhere;padding-left:1mm;border-left:1mm solid #ffd400;color:#111827;font-size:var(--label-description-size);font-weight:800;line-height:1.1;-webkit-box-orient:vertical;-webkit-line-clamp:var(--label-description-lines)}
-.label-meta-grid{display:grid;grid-template-columns:minmax(9mm,.32fr) minmax(0,1fr);gap:var(--label-gap)}
-.label-info-card{display:flex;flex-direction:column;justify-content:center;gap:.35mm;min-width:0;padding:var(--label-info-padding);border:1px solid #e1e8ee;border-radius:.7mm;background:#f8fafc}
-.label-info-card>small{color:#74869a;font-size:var(--label-caption-size);font-weight:700;letter-spacing:.25px}
-.label-info-unit b{color:#173b5a;font-size:var(--label-unit-size);line-height:1.05}
-.label-info-location span{display:flex;align-items:center;gap:.7mm;overflow:hidden;color:#425b70;font-size:var(--label-location-size);line-height:1.15;text-overflow:ellipsis;white-space:nowrap}
-.label-info-location svg{width:var(--label-location-size);height:var(--label-location-size);flex:none;color:#256d9b}
-.label-code-row{display:grid;grid-template-columns:auto minmax(0,1fr);flex:1;align-items:center;gap:var(--label-gap);min-height:0}
-.label-qr-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5mm;padding:var(--label-qr-inset);border:1px solid #dce7f0;border-radius:.7mm;background:#f4f8fc}
-.label-qr{display:block;width:var(--label-qr-size);height:var(--label-qr-size);flex:none;object-fit:contain}
-.label-qr-pending{display:grid;place-items:center;border:1px solid #dce5ed;color:#8998a6}
-.label-qr-box>small,.label-barcode-heading{color:#74869a;font-size:var(--label-caption-size);font-weight:700;letter-spacing:.25px}
-.label-barcode-box{display:flex;flex-direction:column;justify-content:center;gap:var(--label-gap);min-width:0;padding:var(--label-info-padding);border:1px solid #e1e8ee;border-radius:.7mm;background:#fff}
-.label-barcode-heading{display:flex;align-items:center;justify-content:flex-start;gap:1mm;color:#74869a;font-size:var(--label-caption-size);font-weight:700;letter-spacing:.25px}
-.label-barcode-heading span{white-space:nowrap}
-.label-barcode{display:flex;align-items:center;justify-content:center;flex:none;height:var(--label-barcode-height);min-height:var(--label-barcode-height);overflow:hidden}
-.label-barcode-svg{display:block;width:100%;max-height:100%;overflow:hidden}
-.label-sheet[data-size="32x25"] .label-info-location>small,.label-sheet[data-size="50x25"] .label-info-location>small,.label-sheet[data-size="32x25"] .label-qr-box>small,.label-sheet[data-size="50x25"] .label-qr-box>small,.label-sheet[data-size="32x25"] .label-barcode-heading,.label-sheet[data-size="50x25"] .label-barcode-heading{display:none}
-.label-sheet[data-size="32x25"] .label-info-card,.label-sheet[data-size="50x25"] .label-info-card,.label-sheet[data-size="32x25"] .label-barcode-box,.label-sheet[data-size="50x25"] .label-barcode-box{gap:.2mm;padding:.4mm}
-.label-sheet[data-size="32x25"] .label-meta-grid,.label-sheet[data-size="50x25"] .label-meta-grid{grid-template-columns:minmax(7mm,.3fr) minmax(0,1fr)}
-.label-sheet[data-size="50x25"]{gap:.55mm;padding:.75mm}
-.label-print-button{width:100%;margin:7px 0 5px}
-.label-error{margin:5px 0;color:#ae3434;font-size:10px}
-.label-print-area{display:none}
+/* Etiquetas: ver labels.css */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:700px){.label-module{padding:14px}.label-location-selectors{grid-template-columns:1fr}.label-type-picker{flex-direction:column}.label-type-picker button{justify-content:center}.label-size-picker{align-items:stretch}.label-size-picker>span{width:100%}.label-size-picker button{flex:1;min-width:95px}.label-workspace{grid-template-columns:1fr}.label-preview-panel{grid-column:auto}.label-preview-stage{justify-content:flex-start}}
+/* Impresión de etiquetas: la zona de impresión cuelga directo de <body> (portal) y lo demás no se imprime,
+   así no salen hojas en blanco que gastan etiquetas. */
 @media print{
   @page{margin:0}
-  body{margin:0!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body *{visibility:hidden!important}
-  .label-print-area,.label-print-area *{visibility:visible!important}
-  .label-print-area{position:absolute!important;left:0!important;top:0!important;display:block!important;width:100%!important;margin:0!important;padding:0!important}
-  .label-sheet{margin:0!important;border:0!important;border-top:.8mm solid var(--brand-blue)!important;border-radius:0!important;box-shadow:none!important;break-after:page;page-break-after:always}
+  body:has(> .label-print-root){margin:0!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body:has(> .label-print-root) > :not(.label-print-root){display:none!important}
+  .label-print-root{display:block!important;margin:0!important;padding:0!important}
+  .label-sheet{margin:0!important;box-shadow:none!important;break-after:page;page-break-after:always}
   .label-sheet:last-child{break-after:auto;page-break-after:auto}
 }
 

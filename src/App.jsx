@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
 import { api, apiUpload, SESSION_EXPIRED_EVENT } from './api';
 import { CommandPalette, ModuleIllustration, Notice, shortcut, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
-import { firstName, greeting, messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
+import { messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
 import { ChangePasswordScreen, IdleWarning, LoginScreen } from './AuthScreens';
 import { announceSignOut, clearTabSession, DEFAULT_IDLE_MINUTES, hasTabSession, markTabSession, otherTabIsSignedIn, recordActivity, useIdleTimeout, useSessionChannel } from './sessionGuard';
 import SettingsModule from './SettingsModule';
@@ -12,6 +12,7 @@ const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
 
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
+const RqModule = lazy(() => import('./rq/RqModule'));
 
 const nav = modules.map(module => [module.label, module.icon, module.key]);
 function App() {
@@ -34,7 +35,6 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [dashboardRefresh, setDashboardRefresh] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [welcomeNote, setWelcomeNote] = useState('');
   const [connection, setConnection] = useState('online');
   const [lastSync, setLastSync] = useState(null);
   const [prefs, setPrefs] = useState({});
@@ -165,7 +165,6 @@ function App() {
     return () => clearInterval(timer);
   }, [currentUser?.id, prefs.autoRefresh]);
   const closeError = useCallback(() => setError(''), []);
-  const closeWelcome = useCallback(() => setWelcomeNote(''), []);
   useEffect(() => {
     if (!currentUser || currentUser.must_change_password) return;
     const available = nav.find(([label, , module]) => module === 'settings' || hasAccess(module));
@@ -201,7 +200,6 @@ function App() {
   function endSession(notice = '') {
     clearTabSession();
     setCurrentUser(null);
-    setWelcomeNote('');
     setPrefs({});
     setLastSync(null);
     setSettingsTab('perfil');
@@ -248,13 +246,9 @@ function App() {
   const idleDialog = idleSeconds != null && <IdleWarning seconds={idleSeconds} onStay={stayConnected} onLeave={signOut}/>;
 
   if (authLoading) return <main className="auth-page"><div className="auth-loading">Verificando acceso…</div></main>;
-  const welcomeText = user => {
-    const count = user.role === 'ADMIN' ? modules.length : modules.filter(module => module.key === 'settings' || user.permissions?.includes(module.key)).length;
-    return `Tienes acceso a ${count} ${count === 1 ? 'módulo' : 'módulos'}. Pulsa ${shortcut('K')} para saltar entre ellos o ${shortcut('B')} para contraer el menú.`;
-  };
-  if (!currentUser) return <LoginScreen notice={loginNotice} onLogin={user => { markTabSession(); startSession(user); setError(''); if (!user.must_change_password) setWelcomeNote(welcomeText(user)); }}/>;
+  if (!currentUser) return <LoginScreen notice={loginNotice} onLogin={user => { markTabSession(); startSession(user); setError(''); }}/>;
   if (currentUser.must_change_password) return <>
-    <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(current => ({ ...current, ...user })); setWelcomeNote(welcomeText(user)); }}/>
+    <ChangePasswordScreen user={currentUser} onComplete={user => { setCurrentUser(current => ({ ...current, ...user })); }}/>
     {idleDialog}
   </>;
 
@@ -284,7 +278,7 @@ function App() {
       <Topbar module={activeModule} user={currentUser} sync={sync} loading={loading} onRefresh={refreshCurrent}
         onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} onSignOut={signOut} onPalette={() => setPaletteOpen(true)}/>
       <div className="notice-stack" aria-live="polite">
-        {error ? <Notice message={error} tone={tone} onClose={closeError}/> : welcomeNote ? <Notice message={welcomeNote} tone="info" title={`${greeting()}, ${firstName(currentUser)}`} onClose={closeWelcome}/> : null}
+        {error ? <Notice message={error} tone={tone} onClose={closeError}/> : null}
       </div>
       {idleDialog}
       <CommandPalette open={paletteOpen} items={paletteItems} actions={paletteActions} onClose={() => setPaletteOpen(false)}/>
@@ -295,7 +289,7 @@ function App() {
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm} isAdmin={currentUser.role==='ADMIN'}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
-        {section==='Recepciones' && <section className="panel module-empty-state"><ModuleIllustration kind="truck" size={230}/><div><span className="soon-chip">Próximamente</span><h2>Recepciones de mercancía</h2><p>Aquí registrarás cada ingreso a los almacenes: guía, proveedor, productos recibidos y diferencias contra la orden. Este módulo aún no guarda operaciones en la base de datos.</p><ul className="feature-list"><li><PackageCheck size={16}/> Ingreso por guía y proveedor</li><li><CheckCircle2 size={16}/> Verificación contra la orden de compra</li><li><Warehouse size={16}/> Ubicación directa en almacén o subalmacén</li></ul></div></section>}
+        {section==='RQ' && hasAccess('receipts') && <Suspense fallback={<div className="module-loading" role="status">Cargando RQ…</div>}><RqModule setError={setError}/></Suspense>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
         {section==='Configuración' && <SettingsModule tab={settingsTab} setTab={setSettingsTab} currentUser={currentUser} setCurrentUser={setCurrentUser}
           modules={visibleModules} prefs={prefs} updatePrefs={updatePrefs} sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar}
@@ -370,7 +364,7 @@ function ReportsModule({warehouses,setError}) {
  const money=value=>Number(value||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
  const total=items=>(items||[]).reduce((sum,x)=>sum+Number(x.value||0),0);
  const shortTotal=total(data?.top_shortages), overTotal=total(data?.top_surpluses);
- return <section className="panel reports-panel"><PanelTitle title="Diferencias valorizadas" subtitle="Faltantes y sobrantes de las auditorías, por almacén y periodo." icon={FileSpreadsheet}/>
+ return <section className="panel reports-panel"><PanelTitle title="Diferencias valorizadas" icon={FileSpreadsheet}/>
   <div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16} className={busy?'spin':''}/>{busy?'Consultando…':'Actualizar reporte'}</button></div>
   {data&&<><div className="valuation-kpis report-kpis">
    <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Líneas contadas</span><strong>{Number(data.counted_lines||0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
@@ -388,7 +382,7 @@ function ReportsModule({warehouses,setError}) {
 function isConnectionError(error) {
   return !error?.status || error.status >= 502 || /failed to fetch|networkerror|load failed/i.test(error?.message || '');
 }
-function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2><p>{subtitle}</p></div></div> }
+function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div> }
 function Field({label,value,onChange,placeholder,type='text'}) { return <label className="field"><span>{label}</span><input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} required/></label> }
 function DataTable({headers,rows}) { return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>):<tr><td colSpan={headers.length} className="muted">Sin registros para mostrar</td></tr>}</tbody></table></div> }
 export default App;

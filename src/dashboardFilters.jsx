@@ -339,7 +339,7 @@ export function RulesPopover({ rules, onSave }) {
       <form noValidate onSubmit={save}>
         <div>
           <p className="ii-rules-title" id={`${id}-title`}>Reglas del dashboard</p>
-          <p className="ii-rules-hint" id={`${id}-hint`}>Estas reglas solo cambian la vista en este navegador.</p>
+          <p className="ii-rules-hint" id={`${id}-hint`}>Solo cambian la vista en este navegador.</p>
         </div>
         {RULES.map(([legend, fields]) => <fieldset key={legend}><legend>{legend}</legend>
           {fields.map(field => <label key={field.key} className="ii-rules-field"><span>{field.label}</span>

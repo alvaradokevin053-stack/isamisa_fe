@@ -57,7 +57,7 @@ function UserEditor({ user, currentUser, onSaved, onClose }) {
 
   return <SettingsDialog wide busy={busy} onClose={onClose}
     title={editing ? `Editar a ${user.display_name}` : 'Nuevo usuario'}
-    description={editing ? 'Los cambios de acceso se aplican en su próxima consulta.' : 'La persona deberá cambiar la contraseña temporal en su primer ingreso.'}
+    description={editing ? undefined : 'Deberá cambiar la contraseña temporal en su primer ingreso.'}
     footer={<>
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>Cancelar</button>
       <button type="submit" form="settings-user-form" className="primary" disabled={busy}>
@@ -68,13 +68,13 @@ function UserEditor({ user, currentUser, onSaved, onClose }) {
         <label className="settings-field"><span>Usuario</span>
           <input value={form.username} disabled={editing} minLength={3} maxLength={40} pattern="[A-Za-z0-9._\-]+" required autoComplete="off"
             placeholder="Ej. jperez" title="Letras, números, punto, guion o guion bajo" onChange={event => set({ username: event.target.value })}/>
-          {!editing && <small>Se guardará en mayúsculas. Solo letras, números, punto y guiones.</small>}</label>
+          {!editing && <small>Letras, números, punto y guiones.</small>}</label>
         <label className="settings-field"><span>Nombre completo</span>
           <input value={form.display_name} maxLength={120} required onChange={event => set({ display_name: event.target.value })}/></label>
         <label className="settings-field"><span>Cargo</span>
           <input value={form.job_title} maxLength={80} placeholder="Ej. Auditor de inventarios" onChange={event => set({ job_title: event.target.value })}/></label>
         <div className="settings-field"><span>Rol</span>
-          <Segmented label="Rol" value={form.role} disabled={self} options={[['USUARIO', 'Usuario'], ['ADMIN', 'Administrador']]} onChange={role => set({ role })}/>
+          <Segmented label="Rol" value={form.role} disabled={self} options={[['USUARIO', 'Usuario'], ['SUPERVISOR', 'Supervisor'], ['ADMIN', 'Administrador']]} onChange={role => set({ role })}/>
           {self && <small>No puedes cambiar tu propio rol.</small>}</div>
         {!editing && <div className="settings-field settings-field-wide"><span>Contraseña temporal</span>
           <div className="settings-password-row">
@@ -209,7 +209,7 @@ export default function UserManagement({ currentUser, setCurrentUser, setError }
   const pending = confirm && confirmations[confirm.kind](confirm.user);
 
   return <>
-    <SettingsCard icon={Users} title="Usuarios y permisos" description="Crea cuentas, define a qué módulos accede cada persona y controla sus sesiones."
+    <SettingsCard icon={Users} title="Usuarios y permisos"
       action={<button type="button" className="primary" onClick={() => setEditor('new')}><Plus size={16}/> Nuevo usuario</button>}>
       <div className="settings-stats">{stats.map(([label, value]) => <div key={label}><b>{users ? value : '—'}</b><span>{label}</span></div>)}</div>
       <div className="settings-user-tools">
@@ -230,7 +230,7 @@ export default function UserManagement({ currentUser, setCurrentUser, setError }
               <b>{user.display_name}{self && <em className="settings-tag">Tú</em>}</b>
               <small>@{user.username}{user.job_title ? ` · ${user.job_title}` : ''}</small>
               <div className="settings-tags">
-                <em className={`settings-tag ${user.role === 'ADMIN' ? 'admin' : ''}`}>{user.role === 'ADMIN' ? 'Administrador' : 'Usuario'}</em>
+                <em className={`settings-tag ${user.role === 'ADMIN' ? 'admin' : ''}`}>{user.role === 'ADMIN' ? 'Administrador' : user.role === 'SUPERVISOR' ? 'Supervisor' : 'Usuario'}</em>
                 <em className={`settings-tag ${user.active ? 'ok' : 'off'}`}>{user.active ? 'Activa' : 'Desactivada'}</em>
                 {user.must_change_password && <em className="settings-tag warn">Clave pendiente</em>}
                 {user.active_sessions > 0 && <em className="settings-tag info">{user.active_sessions} {user.active_sessions === 1 ? 'sesión' : 'sesiones'}</em>}

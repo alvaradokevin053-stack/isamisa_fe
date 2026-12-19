@@ -257,6 +257,5 @@ export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onD
           direction={direction} hasPrevious={index > 0} isLast={nextId == null}
           onPrevious={() => go(-1)} onSaved={() => afterSave(nextId)}/>}
     </div>
-    {line && !finished && <p className="aq-swipe-hint">Desliza a los lados para cambiar de producto · Enter guarda y avanza</p>}
   </dialog>;
 }

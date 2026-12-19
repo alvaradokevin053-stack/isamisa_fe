@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Ban, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, ClipboardCheck, ClipboardList, Clock, Download, FileSpreadsheet, FileText, Gauge, History,
-  Images, Info, ListChecks, Lock, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
+  Images, ListChecks, Lock, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
   ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X, Zap
 } from 'lucide-react';
 import { api, apiUpload, apiUrl } from './api';
@@ -610,7 +610,7 @@ export default function AuditOperations({
     ];
     return <section className="audit-operation audit-home">
     <div className="audit-page-heading">
-      <div className="audit-heading-main"><span className="audit-heading-icon"><ClipboardList size={20}/></span><div><h2>Tomas de inventario</h2><p>Una sola secuencia para contar, evaluar, conciliar y cerrar.</p></div></div>
+      <div className="audit-heading-main"><span className="audit-heading-icon"><ClipboardList size={20}/></span><div><h2>Tomas de inventario</h2></div></div>
       <div className="audit-toolbar-actions"><button className="secondary" onClick={()=>setTab('inventariado')}><History size={16}/> Inventariado</button><button className="primary" onClick={()=>setShowCreate(value=>!value)}>{showCreate?<><X size={16}/> Cancelar</>:<><Plus size={16}/> Nueva toma</>}</button></div>
     </div>
     <div className="audit-overview" aria-label="Tomas por etapa">
@@ -621,14 +621,14 @@ export default function AuditOperations({
       <div className="audit-overview-item" data-step="done"><span className="audit-overview-icon"><CircleCheck size={17}/></span><div><strong>{current.length - openAudits}</strong><small>Cerradas</small></div></div>
     </div>
     {showCreate&&<form className="audit-create-form" onSubmit={createAudit}>
-      <div className="audit-create-heading audit-field-wide"><span className="audit-heading-icon"><Plus size={18}/></span><div><h3>Nueva toma de inventario</h3><p>Define la ubicación, el periodo y el responsable del conteo.</p></div></div>
+      <div className="audit-create-heading audit-field-wide"><span className="audit-heading-icon"><Plus size={18}/></span><div><h3>Nueva toma de inventario</h3></div></div>
       <label className="field"><span>Almacén</span><select required value={auditForm.warehouse_id} onChange={event=>setAuditForm({...auditForm,warehouse_id:event.target.value,subwarehouse_id:''})}><option value="">Seleccionar</option>{warehouses.filter(item=>item.active).map(item=><option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
       <label className="field"><span>Subalmacén</span><select value={auditForm.subwarehouse_id} onChange={event=>setAuditForm({...auditForm,subwarehouse_id:event.target.value})}><option value="">Almacén principal</option>{selectedSubwarehouses.map(item=><option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
       <label className="field"><span>Periodo</span><input type="month" required value={auditForm.period} onChange={event=>setAuditForm({...auditForm,period:event.target.value})}/></label>
       <label className="field"><span>Responsable</span><input required value={auditForm.responsible} onChange={event=>setAuditForm({...auditForm,responsible:event.target.value})} placeholder="Responsable del conteo"/></label>
       <label className="field"><span>Tipo de toma</span><select value={auditForm.audit_type||'GENERAL'} onChange={event=>setAuditForm({...auditForm,audit_type:event.target.value})}><option value="GENERAL">General</option><option value="PARCIAL">Parcial</option><option value="SELECTIVA">Selectiva</option></select></label>
       <label className="field audit-field-wide"><span>Observaciones</span><textarea rows="2" value={auditForm.observations||''} onChange={event=>setAuditForm({...auditForm,observations:event.target.value})}/></label>
-      <div className="audit-create-note audit-field-wide"><ClipboardList size={17}/><span>El número se genera automáticamente y todos los productos de la última carga de stock de la ubicación se incorporan al conteo.</span></div>
+      <div className="audit-create-note audit-field-wide"><ClipboardList size={17}/><span>Se incluyen los productos del stock vigente de la ubicación.</span></div>
       <button className="primary audit-field-wide audit-create-submit">Crear y comenzar <ArrowRight size={16}/></button>
     </form>}
     <div className="audit-history-filters">
@@ -655,7 +655,7 @@ export default function AuditOperations({
           <td className="audit-open-cell"><button className="secondary" disabled={openingAuditId!==null} onClick={()=>chooseAudit(audit)}>{openingAuditId===audit.id?'Abriendo...':<>{annulled?'Ver detalle':'Abrir flujo'} <ArrowRight size={15}/></>}</button></td>
         </tr>;
       })}
-      {!visibleAudits.length&&<tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><Search size={22}/><b>No hay auditorías para mostrar.</b><span>Prueba con otro término o cambia el filtro de estado.</span></div></td></tr>}
+      {!visibleAudits.length&&<tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><Search size={22}/><b>No hay auditorías para mostrar.</b></div></td></tr>}
     </tbody></table></div>
   </section>;
   }
@@ -703,7 +703,7 @@ export default function AuditOperations({
       <div>
         <b>Toma anulada{selectedAudit.cancelled_at?` el ${new Date(selectedAudit.cancelled_at).toLocaleString('es-PE',{dateStyle:'medium',timeStyle:'short'})}`:''}{selectedAudit.cancelled_by?` por ${selectedAudit.cancelled_by}`:''}</b>
         {selectedAudit.cancel_reason&&<p><span>Motivo:</span> {selectedAudit.cancel_reason}</p>}
-        <small>Se conserva solo para consulta: no puede continuarse y no cuenta en el Dashboard 360° ni en los reportes.</small>
+        <small>Solo consulta. No se incluye en el Dashboard 360° ni en los reportes.</small>
       </div>
     </div>}
     {cancelOpen&&<AuditCancelDialog audit={selectedAudit} closed={isClosed}
@@ -728,7 +728,7 @@ export default function AuditOperations({
     </div>
 
     {currentStep===0&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3><p>{isAnnulled?'Conteos registrados hasta la anulación. Solo lectura.':'Registra cantidades, condición y evidencia de cada producto.'}</p></div></div><div className="audit-toolbar-actions">
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3>{isAnnulled&&<p>Solo lectura.</p>}</div></div><div className="audit-toolbar-actions">
         {selectedAudit.status==='EN_PROCESO'&&<>
           <button type="button" className="primary audit-quick-button" onClick={openQuickCount} disabled={completingCount||!filteredLines.length}><Zap size={16}/> Conteo rápido</button>
           <button type="button" className="secondary audit-scan-button" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
@@ -739,22 +739,20 @@ export default function AuditOperations({
       <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span className="audit-count-chip">{filteredLines.length} productos</span></div>
       <FilterChips label="Filtrar productos por estado de conteo" filters={countFilters} value={lineFilter} counts={lineFilterCounts}
         onChange={value=>{setLineFilter(value);setLinePage(1);setScanTarget(null)}}/>
-      {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong><span>Registra el conteo físico en la fila seleccionada.</span></div>
+      {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong></div>
         {referencePhoto && <button type="button" className="catalog-reference" onClick={() => setGallery({ ...scanTarget, id: scanTarget.productId })} aria-label={`Ver fotos de ${scanTarget.code}`}><img src={apiUrl(referencePhoto.url)} alt={`Foto principal de ${scanTarget.code}`}/></button>}
       </div>}
       {evidenceNotice && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><Check size={17}/></span><strong>{evidenceNotice}</strong></div>}
-      <p className="audit-count-scroll-hint">Enter en Físico pasa al siguiente producto. En tableta o teléfono usa <b>Conteo rápido</b> para llenar un producto a la vez.</p>
-      {!isAnnulled&&<div className="audit-stock-source"><Info size={15}/><span>Se cuentan los SKU con stock en la última base de esta ubicación. ¿Encontraste un producto sin stock en sistema? Usa <b>Agregar producto</b> o escanéalo.</span></div>}
       <div className="audit-count-legend" aria-hidden="true"><span className="exact">Conforme</span><span className="shortage">Faltante</span><span className="surplus">Excedente</span><span className="pending">Pendiente</span></div>
       {quickLineId!=null
-        ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b><span>La tabla se actualiza al cerrar el conteo rápido.</span></div></div>
+        ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b></div></div>
         : <>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
       <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Ubicación</th><th>Lote</th><th>Notas</th><th>Evidencia</th><th><span className="sr-only">Guardar</span></th></tr></thead><tbody>{visibleLines.map(line=>
         <AuditCountRow key={line.id} line={line} disabled={selectedAudit.status!=='EN_PROCESO'} selected={selectedLine===line.id}
           draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine} onAttachEvidence={setEvidenceLine}
           onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}/>
-      )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b><span>{lineFilter!=='TODOS'?'Ningún producto cumple el filtro seleccionado.':'Revisa el término de búsqueda o escanea la etiqueta del producto.'}</span></div></td></tr>}</tbody></table></div>
+      )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b></div></td></tr>}</tbody></table></div>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage} hideWhenSingle/>
       </>}
       {quickLineId!=null && selectedAudit.status === 'EN_PROCESO' &&
@@ -777,14 +775,14 @@ export default function AuditOperations({
       {!isAnnulled&&<div className="audit-action-footer audit-sticky-footer">
         <div className="audit-footer-status">
           <div className="audit-footer-figure"><b>{liveCount.counted}</b><small>de {auditLines.length}</small></div>
-          <div className="audit-footer-text"><div className="audit-footer-meter" aria-hidden="true"><span style={{width:`${countedPct}%`}}/></div><span>{liveCount.pending?`${liveCount.pending} productos pendientes. Al continuar se guardarán las cantidades ingresadas.`:auditLines.length?'Conteo completo. Al continuar se guardarán las cantidades ingresadas.':'No hay productos en esta auditoría'}</span></div>
+          <div className="audit-footer-text"><div className="audit-footer-meter" aria-hidden="true"><span style={{width:`${countedPct}%`}}/></div><span>{liveCount.pending?`${liveCount.pending} productos pendientes`:auditLines.length?'Conteo completo':'No hay productos en esta auditoría'}</span></div>
         </div>
         <button className="primary" disabled={!auditLines.length||selectedAudit.status!=='EN_PROCESO'||completingCount} onClick={completeCount}>{completingCount?'Guardando conteo...':<>Completar conteo y continuar <ArrowRight size={16}/></>}</button>
       </div>}
     </section>}
 
     {currentStep===1&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>2. Evaluación de almacenes</h3><p>Completa la evaluación para la misma ubicación y periodo de esta auditoría.</p></div></div>{activeEvaluation&&<span className="audit-evaluation-score"><CircleCheck size={15}/> Guardada · {Number(activeEvaluation.score_percent).toFixed(1)}%</span>}</div>
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>2. Evaluación de almacenes</h3></div></div>{activeEvaluation&&<span className="audit-evaluation-score"><CircleCheck size={15}/> Guardada · {Number(activeEvaluation.score_percent).toFixed(1)}%</span>}</div>
       <form className="audit-evaluation-form" onSubmit={saveEvaluation}>
         <div className="audit-evaluation-meta"><span><Warehouse size={14}/>Almacén: <b>{location?.name||'—'}{sub?` / ${sub.name}`:''}</b></span><span><UserRound size={14}/>Auditor: <b>{selectedAudit.responsible}</b></span><span><CalendarDays size={14}/>Periodo: <b>{selectedAudit.period}</b></span></div>
         <div className="audit-evaluation-result">
@@ -807,27 +805,26 @@ export default function AuditOperations({
         })}</section>;})}
         </div>
         <label className="field audit-evaluation-notes"><span>Observaciones de la evaluación</span><textarea rows="3" value={evaluationNotes} onChange={event=>setEvaluationNotes(event.target.value)}/></label>
-        <div className="audit-action-footer audit-sticky-footer"><span>{activeEvaluation?'Evaluación guardada; puedes ajustar los puntajes antes de continuar.':'Guarda la evaluación para habilitar la conciliación.'}</span><div><button className="secondary" type="submit"><Save size={16}/> Guardar evaluación</button><button className="primary" type="button" disabled={!activeEvaluation} onClick={continueToReconciliation}>Continuar a conciliación <ArrowRight size={16}/></button></div></div>
+        <div className="audit-action-footer audit-sticky-footer"><span>{activeEvaluation?'Evaluación guardada':'Guarda la evaluación para continuar'}</span><div><button className="secondary" type="submit"><Save size={16}/> Guardar evaluación</button><button className="primary" type="button" disabled={!activeEvaluation} onClick={continueToReconciliation}>Continuar a conciliación <ArrowRight size={16}/></button></div></div>
       </form>
     </section>}
 
     {currentStep===2&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>3. Conciliación</h3><p>Verifica diferencias y evidencia antes de preparar el cierre.</p></div></div><span className="audit-evaluation-score"><ClipboardCheck size={15}/> {auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}% evaluación`:'Evaluación anterior'}</span></div>
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>3. Conciliación</h3></div></div><span className="audit-evaluation-score"><ClipboardCheck size={15}/> {auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}% evaluación`:'Evaluación anterior'}</span></div>
       <div className="audit-kpis"><AuditKpi icon={Gauge} label="ERI" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`} meter={Number(auditSummary?.eri||0)}/><AuditKpi icon={CircleCheck} label="Exactos" value={auditSummary?.perfect_lines||0} tone="good"/><AuditKpi icon={TrendingDown} label="Faltantes" value={auditSummary?.shortage_lines||0} tone="bad"/><AuditKpi icon={TrendingUp} label="Excedentes" value={auditSummary?.surplus_lines||0} tone="info"/><AuditKpi icon={PackageX} label="Fallados" value={auditSummary?.factory_failure_lines||0}/></div>
-      <div className="audit-reconciliation-guidance"><Info size={17}/><div><b>Decisión del auditor por producto</b><span>Selecciona “Editar decisión” para clasificar cruces de stock, faltantes, fallas de fábrica u otros resultados y dejar una observación. El conteo físico y el inventario maestro no se modifican.</span></div></div>
       <h4 className="audit-subheading"><Scale size={16}/> Valorizado de diferencias</h4><ValuationTable valuation={valuation}/>
       <h4 className="audit-subheading"><ListChecks size={16}/> Decisiones por producto</h4>
       <FilterChips label="Filtrar decisiones por producto" filters={reconciliationFilters} value={reconFilter} counts={reconFilterCounts}
         disabled={editingReconciliationLine!==null} onChange={value=>{setReconFilter(value);setLinePage(1)}}/>
       <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={reconLines.length} onPageChange={setLinePage}/>
-      <div className="table-wrap audit-table audit-reconciliation-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Lote</th><th>Resultado</th><th>Condición</th><th>Observación</th><th>Acción</th></tr></thead><tbody>{visibleAuditLines.map(line=><AuditReconciliationRow key={line.id} line={line} onSave={saveReconciliation} onEditingChange={setEditingReconciliationLine} editingDisabled={editingReconciliationLine!==null&&editingReconciliationLine!==line.id}/>)}{!reconLines.length&&<tr className="audit-empty-row"><td colSpan="9"><div className="audit-empty-state"><CircleCheck size={22}/><b>{reconFilter==='SIN_CLASIFICAR'?'Todas las diferencias están clasificadas.':'No hay productos para mostrar.'}</b><span>Cambia el filtro para ver el resto de productos.</span></div></td></tr>}</tbody></table></div>
+      <div className="table-wrap audit-table audit-reconciliation-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Lote</th><th>Resultado</th><th>Condición</th><th>Observación</th><th>Acción</th></tr></thead><tbody>{visibleAuditLines.map(line=><AuditReconciliationRow key={line.id} line={line} onSave={saveReconciliation} onEditingChange={setEditingReconciliationLine} editingDisabled={editingReconciliationLine!==null&&editingReconciliationLine!==line.id}/>)}{!reconLines.length&&<tr className="audit-empty-row"><td colSpan="9"><div className="audit-empty-state"><CircleCheck size={22}/><b>{reconFilter==='SIN_CLASIFICAR'?'Todas las diferencias están clasificadas.':'No hay productos para mostrar.'}</b></div></td></tr>}</tbody></table></div>
       <PaginationControls page={currentAuditPage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={reconLines.length} onPageChange={setLinePage} hideWhenSingle/>
-      <div className="audit-action-footer audit-sticky-footer"><span>{editingReconciliationLine!==null?'Guarda o cancela la edición activa para continuar.':'Las decisiones de cada producto quedarán registradas en la trazabilidad.'}</span><button className="primary" disabled={editingReconciliationLine!==null} onClick={prepareClose}>Completar conciliación <ArrowRight size={16}/></button></div>
+      <div className="audit-action-footer audit-sticky-footer"><span>{editingReconciliationLine!==null?'Guarda o cancela la edición activa para continuar.':''}</span><button className="primary" disabled={editingReconciliationLine!==null} onClick={prepareClose}>Completar conciliación <ArrowRight size={16}/></button></div>
     </section>}
 
     {currentStep>=3&&<section className="audit-stage">
       <div className="audit-stage-heading">
-        <div className="audit-heading-main"><span className="audit-heading-icon">{isClosed?<ShieldCheck size={19}/>:<Lock size={19}/>}</span><div><h3>{isClosed ? '4. Cierre completado' : '4. Cierre y valorizado'}</h3><p>{isClosed ? 'La auditoría y su valorizado quedaron registrados.' : 'Revisa el valorizado por moneda antes de cerrar definitivamente.'}</p></div></div>
+        <div className="audit-heading-main"><span className="audit-heading-icon">{isClosed?<ShieldCheck size={19}/>:<Lock size={19}/>}</span><div><h3>{isClosed ? '4. Cierre completado' : '4. Cierre y valorizado'}</h3></div></div>
         {isClosed && <div className="audit-toolbar-actions">
           <button type="button" className="secondary" onClick={exportReconciliationExcel} disabled={exportingExcel}><FileSpreadsheet size={16}/>{exportingExcel ? 'Generando Excel…' : 'Descargar Excel conciliado'}</button>
           <button type="button" className="primary" onClick={exportAuditPdf} disabled={generatingPdf}><FileText size={16}/>{generatingPdf ? 'Generando informe…' : 'Descargar informe PDF'}</button>
@@ -838,8 +835,8 @@ export default function AuditOperations({
       <h4 className="audit-subheading"><Scale size={16}/> Valorizado por moneda</h4>
       <ValuationTable valuation={valuation}/>
       {!valuation.complete&&selectedAudit.status==='CIERRE'&&<div className="audit-missing-costs"><p><b>Productos sin costo:</b> {valuation.unvalued_lines?.map(item=>item.code).join(', ')}</p><label className="secondary"><Upload size={16}/> Importar costos (.xlsx)<input type="file" accept=".xlsx" onChange={importMissingCosts}/></label></div>}
-      {valuation.complete&&<div className={`audit-closure-stamp ${isClosed?'closed':''}`}><span className="audit-closure-icon">{isClosed?<ShieldCheck size={22}/>:<CircleCheck size={22}/>}</span><div><b>{isClosed?'AUDITORÍA CERRADA':'Lista para cierre'}</b><span>{isClosed&&selectedAudit.closed_at?new Date(selectedAudit.closed_at).toLocaleString():'El cierre bloqueará los conteos de esta auditoría.'}</span></div></div>}
-      {!isClosed&&<div className="audit-action-footer audit-sticky-footer"><span>El resumen monetario se conserva separado por moneda, sin conversión.</span><button className="primary" disabled={!valuation.complete} onClick={completeClose}><Lock size={16}/> Confirmar cierre</button></div>}
+      {valuation.complete&&<div className={`audit-closure-stamp ${isClosed?'closed':''}`}><span className="audit-closure-icon">{isClosed?<ShieldCheck size={22}/>:<CircleCheck size={22}/>}</span><div><b>{isClosed?'AUDITORÍA CERRADA':'Lista para cierre'}</b><span>{isClosed&&selectedAudit.closed_at?new Date(selectedAudit.closed_at).toLocaleString():'El cierre es definitivo y bloquea los conteos.'}</span></div></div>}
+      {!isClosed&&<div className="audit-action-footer audit-sticky-footer"><span>Montos por moneda, sin conversión.</span><button className="primary" disabled={!valuation.complete} onClick={completeClose}><Lock size={16}/> Confirmar cierre</button></div>}
     </section>}
     <details className="audit-traceability"><summary><History size={16}/><span>Trazabilidad de la operación</span><em>{events.length} eventos</em><ChevronDown size={16} className="audit-traceability-chevron"/></summary><EventList events={events} responsible={selectedAudit.responsible}/></details>
   </section>;

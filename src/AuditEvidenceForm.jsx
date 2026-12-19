@@ -3,6 +3,10 @@ import { Camera, Paperclip } from 'lucide-react';
 import { isEvidencePhoto, prepareEvidencePhoto } from './evidenceImages';
 
 const initialCrop = { zoom: 1, horizontal: 50, vertical: 50 };
+// El servidor acepta evidencias de hasta 10 MB.
+const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024;
+// Las cámaras de teléfono generan fotos de 5 a 25 MB: sobre este tamaño se reducen antes de subirlas.
+const MAX_ORIGINAL_PHOTO_BYTES = 2 * 1024 * 1024;
 
 export default function AuditEvidenceForm({ line, onUpload, onClose, catalogOnly = false }) {
   const dialog = useRef(null);
@@ -67,6 +71,7 @@ export default function AuditEvidenceForm({ line, onUpload, onClose, catalogOnly
     if (selected) {
       const image = selected.type.startsWith('image/') || isEvidencePhoto(selected.name);
       if (catalogOnly && !image) { setError('Selecciona una imagen para la foto de catálogo.'); return; }
+      if (!image && selected.size > MAX_EVIDENCE_BYTES) { setError('El archivo supera el límite de 10 MB.'); return; }
       setFile(selected);
       setCrop(initialCrop);
       setCropForPreview(initialCrop);
@@ -88,7 +93,7 @@ export default function AuditEvidenceForm({ line, onUpload, onClose, catalogOnly
     setSaving(true);
     try {
       let attachment = evidence ? file : null;
-      if (evidence && photo && !/\.(jpe?g|png|webp)$/i.test(file.name)) {
+      if (evidence && photo && (!/\.(jpe?g|png|webp)$/i.test(file.name) || file.size > MAX_ORIGINAL_PHOTO_BYTES)) {
         const { blob } = await prepareEvidencePhoto(file);
         const name = file.name.replace(/\.[^.]+$/, '') || 'foto';
         attachment = new File([blob], `${name}.jpg`, { type: 'image/jpeg' });

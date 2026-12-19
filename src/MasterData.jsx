@@ -232,7 +232,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       title: bases.length === 1 ? 'Eliminar base completa' : 'Eliminar bases seleccionadas',
       message: `Vas a dar de baja ${bases.length === 1 ? 'una base' : `${bases.length} bases`} con ${number.format(lines)} líneas de stock.`,
       bases,
-      note: hasCurrent ? 'Las ubicaciones afectadas quedarán sin base vigente hasta que cargues o actives otra. Se conservan las auditorías existentes.' : 'Las bases quedarán registradas en el historial como eliminadas.',
+      note: hasCurrent ? 'Las ubicaciones afectadas quedarán sin base vigente. Las auditorías se conservan.' : 'Las bases quedarán registradas en el historial como eliminadas.',
       label: bases.length === 1 ? 'Eliminar base' : 'Eliminar bases',
       danger: true,
       action: async () => {
@@ -286,7 +286,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
         {!error && <p className="muted" role="status">Cargando base…</p>}
       </div>) : <>
       {tab === 'upload' && <section className="stock-load-workspace">
-        <div className="stock-section-heading"><div><h3>Cargar stock</h3><p>Valida el Excel y revisa qué versión quedará vigente.</p></div>
+        <div className="stock-section-heading"><div><h3>Cargar stock</h3></div>
           <button type="button" className="secondary" onClick={() => exportStockExcel([], 'Plantilla_DM_Stock.xlsx').catch(err => setLocalError(err.message))}><Download size={16}/> Descargar plantilla</button>
         </div>
         <div className="stock-load-grid">
@@ -316,8 +316,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       </section>}
 
       {tab === 'catalog' && <section className="stock-load-workspace stock-catalog">
-        <div className="stock-section-heading"><div><h3>{showProducts ? 'Maestro de productos' : 'Bases vigentes'}</h3>
-          <p>{showProducts ? 'Administra las fichas y el estado de los SKUs.' : 'Abre una base para consultar y gestionar sus líneas de stock.'}</p></div>
+        <div className="stock-section-heading"><div><h3>{showProducts ? 'Maestro de productos' : 'Bases vigentes'}</h3></div>
           <button type="button" className="secondary" onClick={() => setShowProducts(value => !value)}>{showProducts ? 'Volver a bases vigentes' : 'Gestionar productos'}</button>
         </div>
         {showProducts ? <ProductDirectory products={products} refresh={refreshProducts} uploadFile={uploadFile} setError={setError}/> :
@@ -325,7 +324,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       </section>}
 
       {tab === 'history' && <section className="stock-history-workspace">
-        <div className="stock-section-heading"><div><h3>Historial de bases</h3><p>Consulta versiones y selecciona las bases que quieras eliminar.</p></div>
+        <div className="stock-section-heading"><div><h3>Historial de bases</h3></div>
           <button type="button" className="stock-danger" disabled={busy || selectedBases.length === 0}
             onClick={() => requestBaseDeletion(selectedBases)}><Trash2 size={16}/> Eliminar seleccionadas{selectedBases.length > 0 && ` (${selectedBases.length})`}</button>
         </div>

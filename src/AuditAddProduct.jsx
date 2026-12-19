@@ -70,19 +70,17 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
   return <dialog ref={dialog} className="audit-camera-modal audit-add-modal" aria-labelledby="audit-add-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
     <div className="audit-page-heading">
-      <div><h2 id="audit-add-title">Agregar producto encontrado</h2>
-        <p>Para productos que están físicamente en la ubicación pero no figuran en esta toma, por ejemplo porque no tienen stock en sistema.</p></div>
+      <div><h2 id="audit-add-title">Agregar producto encontrado</h2></div>
       <button type="button" className="secondary audit-icon-button" aria-label="Cerrar" disabled={saving} onClick={onClose}><X size={18}/></button>
     </div>
 
-    {scanned && <div className="audit-add-scanned" role="status"><ScanLine size={16}/><span>El código <b>{initialTerm}</b> no está en esta toma. {selected ? 'Confirma la cantidad encontrada para agregarlo al conteo.' : 'Busca el producto para agregarlo al conteo.'}</span></div>}
+    {scanned && <div className="audit-add-scanned" role="status"><ScanLine size={16}/><span>El código <b>{initialTerm}</b> no está en esta toma.</span></div>}
 
     {!selected && <>
       <div className="product-search audit-add-search"><Search size={17}/>
         <input autoFocus value={term} onChange={event => setTerm(event.target.value)} aria-label="Buscar producto en el maestro"
           placeholder="SKU, código alterno, descripción, marca o serie" autoComplete="off"/>
       </div>
-      {!term.trim() && <p className="audit-add-hint">Escribe al menos parte del código o la descripción para buscar en el maestro de productos.</p>}
       {results.length > 0 && <ul className="audit-add-results">
         {results.map(product => {
           const line = lineByProduct.get(product.id);
@@ -98,7 +96,6 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
       </ul>}
       {term.trim() && !results.length && <div className="audit-add-empty">
         <b>No encontramos “{term.trim()}” en el maestro de productos.</b>
-        <span>Si el producto existe físicamente, regístralo como nuevo con su cantidad encontrada.</span>
       </div>}
       <div className="form-actions audit-add-footer">
         <span>¿No está en el maestro?</span>
@@ -112,10 +109,9 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
         <div><b>{selected.code}</b><span>{selected.description}</span><small>{selected.family || 'Sin familia'} · {selected.unit || 'UND'}</small></div>
         <button type="button" className="secondary compact-btn" disabled={saving} onClick={() => setSelected(null)}><ArrowLeft size={14}/> Cambiar</button>
       </div>
-      <div className="audit-add-note"><Info size={16}/><span>El stock de sistema se toma de la base vigente de esta ubicación. Si el SKU no tiene stock, quedará en 0 y lo encontrado se registrará como <b>sobrante</b>.</span></div>
+      <div className="audit-add-note"><Info size={16}/><span>Sin stock en sistema, lo encontrado se registra como <b>sobrante</b>.</span></div>
       <div className="field audit-add-qty"><span>Cantidad física encontrada</span>
         <QtyStepper value={qty} onChange={setQty} ariaLabel={`Cantidad física de ${selected.code}`} autoFocus disabled={saving}/>
-        <small>Opcional: si lo dejas vacío, lo cuentas después en la tabla.</small>
       </div>
       <div className="form-grid audit-add-grid">
         <label className="field"><span>Ubicación</span><input value={location} maxLength={80} disabled={saving} onChange={event => setLocation(event.target.value)} placeholder="Ej. Pasillo 3"/></label>

@@ -38,7 +38,7 @@ function ProfileSection({ currentUser, setCurrentUser, modules, setError, onOpen
   }
 
   return <>
-    <SettingsCard icon={UserRound} title="Mi perfil" description="Tu nombre y cargo aparecen en el menú y en la trazabilidad de las auditorías.">
+    <SettingsCard icon={UserRound} title="Mi perfil">
       <div className="settings-profile-hero">
         <Avatar user={currentUser} size={64}/>
         <div className="settings-profile-text">
@@ -68,7 +68,7 @@ function ProfileSection({ currentUser, setCurrentUser, modules, setError, onOpen
     </SettingsCard>
 
     <SettingsCard icon={LayoutGrid} title="Mis accesos"
-      description={currentUser.role === 'ADMIN' ? 'Como administrador tienes acceso a todos los módulos.' : 'Módulos habilitados para tu cuenta. Pide a un administrador si necesitas otro.'}>
+      description={currentUser.role === 'ADMIN' ? 'Acceso a todos los módulos.' : 'Módulos habilitados para tu cuenta.'}>
       <div className="settings-access-grid">
         {modules.map(module => {
           const Icon = module.icon;
@@ -121,7 +121,7 @@ function SecuritySection({ currentUser, setError, signOut, idleMinutes = 10 }) {
   const visibleSessions = showAll ? sessions || [] : [...(sessions || []).filter(session => session.current), ...others.slice(0, SESSION_LIMIT)];
   const hiddenSessions = (sessions || []).length - visibleSessions.length;
   return <>
-    <SettingsCard icon={KeyRound} title="Contraseña" description="Usa una contraseña que no utilices en otros sistemas. Al cambiarla se cierran tus sesiones en otros equipos."
+    <SettingsCard icon={KeyRound} title="Contraseña" description="Al cambiarla se cierran tus sesiones en otros equipos."
       action={<button type="button" className="secondary compact-btn" onClick={() => setShow(value => !value)} aria-pressed={show}>
         {show ? <><EyeOff size={14}/> Ocultar</> : <><Eye size={14}/> Mostrar</>}</button>}>
       <form className="settings-form settings-password-form" onSubmit={changePassword}>
@@ -186,12 +186,12 @@ function SecuritySection({ currentUser, setError, signOut, idleMinutes = 10 }) {
 // ---------- Preferencias ----------
 
 function PreferenceRow({ title, description, children }) {
-  return <div className="settings-pref-row"><div><b>{title}</b><small>{description}</small></div><div className="settings-pref-control">{children}</div></div>;
+  return <div className="settings-pref-row"><div><b>{title}</b>{description && <small>{description}</small>}</div><div className="settings-pref-control">{children}</div></div>;
 }
 
 function PreferencesSection({ modules, prefs, updatePrefs, sidebarCollapsed, toggleSidebar, setError }) {
   const startModule = prefs.startModule || 'last';
-  return <SettingsCard icon={SlidersHorizontal} title="Preferencias" description="Se aplican al instante y se guardan en este navegador para tu usuario."
+  return <SettingsCard icon={SlidersHorizontal} title="Preferencias" description="Se guardan en este navegador."
     action={<button type="button" className="secondary compact-btn" onClick={() => {
       updatePrefs({ startModule: 'last', autoRefresh: 0, reduceMotion: false });
       if (sidebarCollapsed) toggleSidebar();
@@ -209,12 +209,12 @@ function PreferencesSection({ modules, prefs, updatePrefs, sidebarCollapsed, tog
           options={[['expanded', 'Expandido'], ['collapsed', 'Contraído']]}
           onChange={value => { if ((value === 'collapsed') !== sidebarCollapsed) toggleSidebar(); }}/>
       </PreferenceRow>
-      <PreferenceRow title="Actualización automática" description="Vuelve a consultar los datos del módulo abierto mientras la pestaña esté visible.">
+      <PreferenceRow title="Actualización automática" description="Recarga los datos del módulo abierto.">
         <Segmented label="Actualización automática" value={Number(prefs.autoRefresh || 0)}
           options={[[0, 'No'], [5, '5 min'], [15, '15 min'], [30, '30 min']]}
           onChange={value => updatePrefs({ autoRefresh: value })}/>
       </PreferenceRow>
-      <PreferenceRow title="Animaciones" description="Redúcelas en equipos lentos o si prefieres menos movimiento.">
+      <PreferenceRow title="Animaciones">
         <Segmented label="Animaciones" value={prefs.reduceMotion ? 'reduced' : 'full'}
           options={[['full', 'Completas'], ['reduced', 'Reducidas']]}
           onChange={value => updatePrefs({ reduceMotion: value === 'reduced' })}/>
@@ -267,7 +267,7 @@ function SystemSection({ sync, checkServer, onSynced }) {
           <b>{online ? 'Todo en orden' : 'Sin conexión con el servidor'}</b>
           <span>{online
             ? `Los datos se guardan en el servidor al instante.${sync.lastSync ? ` Última sincronización ${timeAgo(sync.lastSync, now)}.` : ''}`
-            : 'Los cambios no se guardarán hasta que vuelva la conexión. Revisa la red o avisa al área de sistemas.'}</span>
+            : 'Sin conexión: los cambios no se guardarán hasta que vuelva.'}</span>
         </div>
       </div>
       <div className="settings-system-grid">
@@ -280,7 +280,7 @@ function SystemSection({ sync, checkServer, onSynced }) {
         {check?.at && ` · Verificado a las ${formatClock(check.at)}`}</p>
     </SettingsCard>
 
-    <SettingsCard icon={Keyboard} title="Atajos de teclado" description="Para trabajar más rápido desde una computadora.">
+    <SettingsCard icon={Keyboard} title="Atajos de teclado">
       <ul className="settings-shortcuts">{shortcuts.map(([keys, text]) => <li key={text}><kbd>{keys}</kbd><span>{text}</span></li>)}</ul>
     </SettingsCard>
   </>;

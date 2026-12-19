@@ -87,7 +87,7 @@ export function SyncStatus({ state, lastSync, onSync }) {
   const label = state === 'offline' ? 'Sin conexión' : state === 'syncing' ? 'Sincronizando…' : 'Sincronizado';
   const detail = state === 'offline' ? 'Reintentar' : state === 'syncing' ? '' : ago;
   const title = state === 'offline'
-    ? 'No hay conexión con el servidor. Los cambios no se guardarán hasta que vuelva. Pulsa para reintentar.'
+    ? 'Sin conexión con el servidor. Pulsa para reintentar.'
     : `Datos ${lastSync ? `actualizados a las ${formatClock(lastSync)}` : 'cargados'}. Pulsa para sincronizar ahora.`;
   return <button type="button" className="sync-status" data-state={state} onClick={onSync} disabled={state === 'syncing'}
     title={title} aria-label={`${label}${detail ? `, ${detail}` : ''}`}>

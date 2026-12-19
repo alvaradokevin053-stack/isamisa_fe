@@ -87,7 +87,7 @@ export function SkuTable({ view, onFilter, activeSku = '', rules }) {
         </table>
       </div>
       <footer className="ii-sku-foot">
-        <p>La reincidencia cuenta las auditorías cerradas del periodo en que el SKU tuvo diferencia, sobre las auditorías en que se contó.</p>
+        <p>Reincidencia: auditorías con diferencia sobre auditorías en que se contó el SKU.</p>
         {rows.length > TOP && <button type="button" className="ii-button ii-sku-more" aria-expanded={expanded}
           aria-controls={`${id}-table`} onClick={() => setExpanded(!expanded)}>
           {expanded

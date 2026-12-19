@@ -387,15 +387,6 @@ tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--mod); }
 .product-master .master-header .panel-title { padding-bottom: 8px; }
 .warehouse-toggle button { border-radius: 10px; transition: all .2s; }
 .warehouse-toggle button.selected { background: var(--mod); border-color: transparent; }
-.label-type-picker button, .label-size-picker button { border-radius: 12px; font-size: 12px; transition: all .2s var(--ease-out); }
-.label-type-picker button:hover, .label-size-picker button:hover { border-color: color-mix(in srgb, var(--mod) 40%, #fff); transform: translateY(-1px); }
-.label-type-picker button.active, .label-size-picker button.active {
-  border-color: var(--mod); background: var(--mod-soft); color: var(--mod-ink); box-shadow: 0 0 0 1px var(--mod), 0 8px 16px -12px var(--mod);
-}
-.label-product-picker, .label-queue-panel, .label-preview-panel { border-radius: 14px; border-color: var(--line); background: #fff; }
-.label-add-button, .label-remove-button { border-radius: 10px; transition: transform .2s var(--ease-spring), background .2s; }
-.label-add-button:hover:not(:disabled) { transform: scale(1.1); background: var(--mod); border-color: var(--mod); color: #fff; }
-.label-remove-button:hover { transform: scale(1.1); background: #fef3f2; }
 
 /* Carga de archivos */
 .stock-file-drop { border-color: color-mix(in srgb, var(--mod) 40%, #cbd5e1); border-radius: 15px; background: color-mix(in srgb, var(--mod-soft) 40%, #fff); transition: background .2s, border-color .2s, transform .2s; }
