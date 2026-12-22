@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CloudOff, CornerDownLeft, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CloudOff, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import { avatarColor, firstName, greeting, initials, moduleStyle } from './moduleTheme';
 import { formatClock, timeAgo, useNow } from './settingsUtils';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 export const shortcut = key => `${isMac ? '⌘' : 'Ctrl'} ${key}`;
+
+// Los atajos de teclado se indican solo durante la primera semana de la cuenta; después los atajos siguen
+// funcionando, pero dejan de mostrarse.
+const KEY_HINT_DAYS = 7;
+export function showsKeyHints(user) {
+  const created = Date.parse(user?.created_at);
+  return Number.isFinite(created) && Date.now() - created < KEY_HINT_DAYS * 86400000;
+}
 
 export function Avatar({ user, size = 36 }) {
   return <span className="avatar" style={{ width: size, height: size, background: avatarColor(user), fontSize: Math.round(size * .38) }} aria-hidden="true">{initials(user)}</span>;
@@ -29,6 +37,7 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
   }, [menu]);
   const role = user?.role === 'ADMIN' ? 'Administrador' : 'Usuario';
+  const keyHints = showsKeyHints(user);
 
   return <>
     {open && <div className="sidebar-scrim" onClick={onClose} aria-hidden="true"/>}
@@ -38,7 +47,7 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
         <span className="brand-mark" role="img" aria-label="Grupo Isamisa"/>
       </div>
       <button className="sidebar-handle" type="button" onClick={onToggle} aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
-        title={`${collapsed ? 'Expandir' : 'Contraer'} menú (${shortcut('B')})`}>
+        title={`${collapsed ? 'Expandir' : 'Contraer'} menú${keyHints ? ` (${shortcut('B')})` : ''}`}>
         {collapsed ? <ChevronRight size={15}/> : <ChevronLeft size={15}/>}
       </button>
       <nav className="sidebar-nav" aria-label="Menú principal">
@@ -63,7 +72,7 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
           </div>
           <button type="button" role="menuitem" onClick={() => { setMenu(false); onAccount(); }}><KeyRound size={16}/> Mi cuenta y contraseña</button>
           <button type="button" role="menuitem" onClick={() => { setMenu(false); onToggle(); }}>
-            {collapsed ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>} {collapsed ? 'Expandir menú' : 'Contraer menú'} <kbd>{shortcut('B')}</kbd>
+            {collapsed ? <PanelLeftOpen size={16}/> : <PanelLeftClose size={16}/>} {collapsed ? 'Expandir menú' : 'Contraer menú'}{keyHints && <kbd>{shortcut('B')}</kbd>}
           </button>
           <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(false); onSignOut(); }}><LogOut size={16}/> Cerrar sesión</button>
         </div>}
@@ -80,17 +89,18 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
 
 // ---------- Cabecera del módulo ----------
 
-// Estado de los datos: si están al día, sincronizándose o sin conexión con el servidor.
+// Estado de los datos: discreto cuando están al día (un punto y «Al día»), visible solo si hay un problema.
+// La hora de la última actualización queda en el detalle al pasar el cursor.
 export function SyncStatus({ state, lastSync, onSync }) {
   const now = useNow(20000);
   const ago = lastSync ? timeAgo(lastSync, now) : '';
-  const label = state === 'offline' ? 'Sin conexión' : state === 'syncing' ? 'Sincronizando…' : 'Sincronizado';
-  const detail = state === 'offline' ? 'Reintentar' : state === 'syncing' ? '' : ago;
+  const label = state === 'offline' ? 'Sin conexión' : state === 'syncing' ? 'Actualizando…' : 'Al día';
+  const detail = state === 'offline' ? 'Reintentar' : '';
   const title = state === 'offline'
     ? 'Sin conexión con el servidor. Pulsa para reintentar.'
-    : `Datos ${lastSync ? `actualizados a las ${formatClock(lastSync)}` : 'cargados'}. Pulsa para sincronizar ahora.`;
+    : `Datos ${lastSync ? `actualizados a las ${formatClock(lastSync)} (${ago})` : 'cargados'}. Pulsa para actualizar.`;
   return <button type="button" className="sync-status" data-state={state} onClick={onSync} disabled={state === 'syncing'}
-    title={title} aria-label={`${label}${detail ? `, ${detail}` : ''}`}>
+    title={title} aria-label={`${label}${ago && state !== 'offline' ? `, ${ago}` : ''}${detail ? `, ${detail}` : ''}`}>
     {state === 'offline' ? <CloudOff size={14} aria-hidden="true"/> : <i aria-hidden="true"/>}
     <span className="sync-label">{label}</span>
     {detail && <small>{detail}</small>}
@@ -112,7 +122,7 @@ export function Topbar({ module, user, sync, loading, onRefresh, onMenu, menuOpe
     </div>
     <div className="top-actions">
       <button type="button" className="palette-trigger" onClick={onPalette} aria-label="Ir a un módulo">
-        <Search size={16} aria-hidden="true"/><span>Ir a un módulo…</span><kbd>{shortcut('K')}</kbd>
+        <Search size={16} aria-hidden="true"/><span>Ir a un módulo…</span>
       </button>
       <SyncStatus state={sync.state} lastSync={sync.lastSync} onSync={() => { setSpin(value => value + 1); onRefresh(); }}/>
       <button className={`icon-button refresh-button ${loading ? 'is-loading' : ''}`} key={spin}
@@ -183,7 +193,6 @@ export function CommandPalette({ open, items, actions, onClose }) {
       <label className="palette-search"><Search size={18} aria-hidden="true"/>
         <input ref={input} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={keyDown}
           placeholder="Escribe un módulo o una acción…" aria-label="Buscar módulo o acción" role="combobox" aria-expanded="true" aria-controls="palette-list"/>
-        <kbd>Esc</kbd>
       </label>
       <ul className="palette-list" id="palette-list" role="listbox">
         {entries.length ? entries.map((entry, index) => {
@@ -193,12 +202,11 @@ export function CommandPalette({ open, items, actions, onClose }) {
               onMouseEnter={() => setActive(index)} onClick={() => run(entry)}>
               <span className="palette-icon" data-kind={entry.accent ? 'module' : 'action'}><Icon size={17} aria-hidden="true"/></span>
               <span className="palette-text"><b>{entry.label}</b><small>{entry.description}</small></span>
-              {entry.current ? <em>Abierto</em> : index === active ? <CornerDownLeft size={15} aria-hidden="true"/> : null}
+              {entry.current && <em>Abierto</em>}
             </button>
           </li>;
         }) : <li className="palette-empty">Nada coincide con «{query}».</li>}
       </ul>
-      <footer><span><kbd>↑</kbd><kbd>↓</kbd> moverse</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> cerrar</span></footer>
     </div>
   </div>;
 }

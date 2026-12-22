@@ -15,10 +15,12 @@ const textStyle = { fontFamily: font, color: palette.muted, fontSize: 11 };
 const tooltip = { renderMode: 'richText', confine: true, padding: [10, 12], backgroundColor: '#fff', borderColor: palette.border,
   borderWidth: 1, textStyle: { fontFamily: font, color: palette.ink, fontSize: 12, lineHeight: 18 } };
 const grid = { left: 8, right: 16, top: 26, bottom: 8, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' };
-const splitLine = { lineStyle: { color: palette.grid } };
+const splitLine = { lineStyle: { color: '#eef2f6' } };
 const quiet = { axisTick: { show: false }, axisLine: { show: false } };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const floor5 = value => Math.floor(value / 5) * 5;
+const step = (min, max = 100) => max - min <= 20 ? 5 : max - min <= 50 ? 10 : 25;
+const floorStep = value => { const s = step(floor5(value)); return Math.floor(value / s) * s; };
 const truncate = (text, size = 18) => (text || '').length > size ? `${text.slice(0, size - 1)}…` : text || '';
 const metaLine = meta => ({ silent: true, symbol: 'none', lineStyle: { type: 'dashed', width: 1.5, color: palette.meta },
   label: { formatter: `Meta ${decimal(meta, 0)} %`, color: palette.soft, fontFamily: font, fontSize: 11, fontWeight: 600 } });
@@ -74,6 +76,9 @@ async function withLegend(plotUrl, legend = []) {
         ctx.moveTo(left + size / 2, y - size * .6);
         ctx.lineTo(left + size / 2, y + size * .6);
         ctx.stroke();
+      } else if (item.shape === 'line') {
+        ctx.fillStyle = item.color;
+        ctx.fillRect(left - 1 * scale, y - 2 * scale, size + 2 * scale, 4 * scale);
       } else if (item.shape === 'dot' || item.shape === 'ring') {
         ctx.beginPath();
         ctx.arc(left + size / 2, y, size / 2, 0, Math.PI * 2);
@@ -85,7 +90,6 @@ async function withLegend(plotUrl, legend = []) {
         ctx.fillRect(left, y - size / 2, size, size);
         if (item.bordered) {
           ctx.strokeStyle = heat.none.border;
-          ctx.setLineDash([2 * scale, 2 * scale]);
           ctx.strokeRect(left, y - size / 2, size, size);
         }
       }
@@ -130,6 +134,33 @@ async function downloadImage(image, filename, title, context = []) {
   link.href = canvas.toDataURL('image/png');
   link.download = filename;
   link.click();
+}
+
+// Dibuja un gráfico fuera de pantalla para los reportes: no depende de que la tarjeta esté visible ni de su vista
+// (gráfico o tabla), usa siempre el mismo tamaño y muestra todas las filas (sin la barra de desplazamiento).
+const EXPORT_WIDTH = 1100;
+const EXPORT_ROW = 26;
+export async function renderChartImage(chart, { width = EXPORT_WIDTH, pixelRatio = 2 } = {}) {
+  if (!chart?.option) return null;
+  await Promise.all([document.fonts?.load?.(`600 11px ${font}`), document.fonts?.load?.(`400 11px ${font}`)].filter(Boolean)).catch(() => {});
+  const { dataZoom, ...option } = chart.option;
+  const axis = [].concat(option.yAxis || [])[0];
+  const rows = Array.isArray(axis?.data) ? axis.data.length : 0;
+  // Con barra de desplazamiento (listas largas) la altura crece con las filas para que entren todas.
+  const height = dataZoom?.length && rows
+    ? clamp(rows * EXPORT_ROW + 90, chart.height || 300, 1500)
+    : Math.max(chart.height || 300, 260);
+  const node = document.createElement('div');
+  node.style.cssText = `position:fixed;left:-12000px;top:0;width:${width}px;height:${height}px;pointer-events:none`;
+  document.body.appendChild(node);
+  const plot = init(node, null, { width, height, renderer: 'canvas', devicePixelRatio: pixelRatio });
+  try {
+    plot.setOption({ textStyle, ...option, animation: false, tooltip: { show: false } }, { notMerge: true });
+    return await withLegend(plot.getDataURL({ pixelRatio, backgroundColor: '#fff' }), chart.legend);
+  } finally {
+    plot.dispose();
+    node.remove();
+  }
 }
 
 // ---------- Tarjeta de gráfico ----------
@@ -219,8 +250,8 @@ export function ChartCard({ chart, onFilter, register, children, exportContext =
       <div><h3 id={`ii-chart-${id}`}>{title}</h3>{subtitle && <p>{subtitle}</p>}</div>
       {hasOption && <div className="ii-chart-actions">
         {table && <Segmented label="Vista del gráfico" value={mode} onChange={setMode} options={[
-          { value: 'chart', label: 'Gráfico', icon: <ChartLine size={14} aria-hidden="true"/> },
-          { value: 'table', label: 'Tabla', icon: <Table2 size={14} aria-hidden="true"/> },
+          { value: 'chart', title: 'Ver gráfico', label: <span className="ii-sr-only">Gráfico</span>, icon: <ChartLine size={15} aria-hidden="true"/> },
+          { value: 'table', title: 'Ver tabla de datos', label: <span className="ii-sr-only">Tabla</span>, icon: <Table2 size={15} aria-hidden="true"/> },
         ]}/>}
         <button type="button" className="ii-button ii-icon" onClick={download} aria-label={`Descargar ${title} en PNG`} title="Descargar PNG"><Download size={16}/></button>
         {document.fullscreenEnabled && <button type="button" className="ii-button ii-icon" onClick={fullscreen}
@@ -249,7 +280,7 @@ export function evolutionChart(view, rules) {
   const meta = rules.meta;
   const withInitial = months.some(month => month.initial != null);
   const values = months.flatMap(month => [month.eri, withInitial ? month.initial : null]).filter(value => value != null);
-  const min = clamp(floor5(Math.min(meta - 5, ...values)), 0, 95);
+  const min = clamp(floorStep(Math.min(meta - 5, ...values)), 0, 95);
   const last = key => months.findLastIndex(month => month[key] != null);
   const lastEri = last('eri'), lastInitial = last('initial');
   const point = (key, index, text, position) => {
@@ -266,7 +297,7 @@ export function evolutionChart(view, rules) {
   };
   const series = [{
     name: 'ERI', type: 'line', connectNulls: false, symbol: 'circle', symbolSize: 8, z: 3,
-    lineStyle: { width: 2, color: palette.eri }, itemStyle: { color: palette.eri, borderColor: '#fff', borderWidth: 2 },
+    lineStyle: { width: 2.5, color: palette.eri, cap: 'round', join: 'round' }, itemStyle: { color: palette.eri, borderColor: '#fff', borderWidth: 2 },
     data: months.map((_, index) => point('eri', index, 'ERI', 'right')),
     markLine: { ...metaLine(meta), label: { ...metaLine(meta).label, position: 'insideStartTop' }, data: [{ yAxis: meta }] },
   }];
@@ -292,7 +323,7 @@ export function evolutionChart(view, rules) {
       tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: palette.border } }, formatter: tooltipText },
       xAxis: { type: 'category', data: months.map(month => month.short), ...quiet, axisLine: { show: true, lineStyle: { color: palette.border } },
         axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11 } },
-      yAxis: { type: 'value', min, max: 100, interval: 5, splitLine, ...quiet,
+      yAxis: { type: 'value', min, max: 100, interval: step(min), splitLine, ...quiet,
         axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11, formatter: value => `${value} %` } },
       series,
     } : null,
@@ -320,7 +351,7 @@ export function warehouseChart(view, rules) {
   const noun = view.byLocation ? 'ubicación' : 'almacén';
   const rows = view.warehouses.filter(row => row.current != null);
   const values = rows.flatMap(row => [row.current, row.previous]).filter(value => value != null);
-  const min = clamp(Math.min(view.eri.scaleMin ?? 85, floor5(Math.min(rules.critico, ...values))), 0, 95);
+  const min = clamp(floorStep(Math.min(view.eri.scaleMin ?? 85, rules.critico, ...values)), 0, 95);
   const height = clamp(Math.min(rows.length, 14) * 36 + 64, 220, 560);
   function renderItem(params, api) {
     const index = api.value(0);
@@ -354,8 +385,8 @@ export function warehouseChart(view, rules) {
     option: rows.length ? {
       grid: { ...grid, top: 28, right: rows.length > 14 ? 20 : 8 },
       tooltip: { ...tooltip, trigger: 'item', formatter: params => tip(rows[params.dataIndex] || {}) },
-      xAxis: { type: 'value', min, max: 100, interval: 5, splitLine, ...quiet,
-        axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11, formatter: value => `${value} %` } },
+      xAxis: { type: 'value', min, max: 100, interval: step(min), splitLine, ...quiet,
+        axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11, hideOverlap: true, formatter: value => `${value} %` } },
       yAxis: [
         { type: 'category', inverse: true, data: rows.map(row => row.name), ...quiet,
           axisLabel: { color: palette.ink, fontFamily: font, fontSize: 12, formatter: value => truncate(value, 18) } },
@@ -390,21 +421,26 @@ export function heatmapChart(view, rules) {
   const hasData = rows.some(row => row.cells.some(cell => cell.eri != null));
   const noun = view.byLocation ? 'ubicación' : 'almacén';
   const cells = rows.flatMap((row, y) => row.cells.map((cell, x) => ({ row, cell, x, y })));
-  const height = clamp(rows.length * 34 + 70, 180, 620);
+  const height = clamp(rows.length * 40 + 56, 170, 620);
+  // Celdas redondeadas con espacio entre ellas: color por distancia a la meta y el valor. Sin datos, una marca tenue.
   function renderItem(params, api) {
     const item = cells[params.dataIndex];
     const center = api.coord([item.x, item.y]);
     const size = api.size([1, 1]);
-    const width = Math.max(size[0] - 4, 2), tall = Math.max(size[1] - 4, 2);
-    const shape = { x: center[0] - width / 2, y: center[1] - tall / 2, width, height: tall, r: 4 };
-    if (item.cell.eri == null) {
-      return { type: 'rect', shape, style: { fill: heat.none.fill, stroke: heat.none.border, lineWidth: 1, lineDash: [3, 3] } };
-    }
+    const width = Math.max(size[0] - 6, 2), tall = Math.max(size[1] - 6, 2);
+    const x0 = center[0] - width / 2, y0 = center[1] - tall / 2;
+    const shape = { x: x0, y: y0, width, height: tall, r: Math.min(8, tall / 3) };
+    if (item.cell.eri == null) return { type: 'group', children: [
+      { type: 'rect', shape, style: { fill: 'rgba(0,0,0,0)' }, emphasis: { style: { fill: heat.none.fill } } },
+      { type: 'rect', silent: true, shape: { x: center[0] - 7, y: center[1] - 2, width: 14, height: 4, r: 2 }, style: { fill: heat.none.border } },
+    ] };
     const colors = heat[item.cell.tone] || heat.good;
+    const text = width >= 30 ? [{ type: 'text', silent: true, style: { x: center[0], y: center[1], text: decimal(item.cell.eri, 1),
+      align: 'center', verticalAlign: 'middle', fill: colors.text, font: `700 12px ${font}` } }] : [];
     return { type: 'group', children: [
-      { type: 'rect', shape, style: { fill: colors.fill } },
-      ...(width >= 30 ? [{ type: 'text', style: { x: center[0], y: center[1], text: decimal(item.cell.eri, 1), align: 'center', verticalAlign: 'middle',
-        fill: colors.text, font: `600 11px ${font}` } }] : []),
+      { type: 'rect', shape, style: { fill: colors.fill, stroke: 'rgba(23,38,58,.06)', lineWidth: 1 },
+        emphasis: { style: { stroke: palette.ink, lineWidth: 2, shadowBlur: 10, shadowColor: 'rgba(11,46,77,.25)' } } },
+      ...text,
     ] };
   }
   const tip = params => {
@@ -424,19 +460,19 @@ export function heatmapChart(view, rules) {
       { label: `Bajo la meta ${range(rules.alerta, rules.meta)}`, color: heat.warning.fill, shape: 'square' },
       { label: `En alerta ${range(rules.critico, rules.alerta)}`, color: heat.serious.fill, shape: 'square' },
       { label: `Crítico < ${decimal(rules.critico, 0)}`, color: heat.critical.fill, shape: 'square' },
-      { label: 'Sin auditoría', color: heat.none.fill, shape: 'square', bordered: true },
+      { label: 'Sin auditoría', color: heat.none.border, shape: 'line' },
     ],
     height,
     note: 'Valores en %.',
     empty: 'No hay auditorías cerradas en este periodo para armar el mapa.',
     option: hasData ? {
-      grid: { ...grid, top: 8, right: 8 },
+      grid: { ...grid, top: 8, right: 4 },
       tooltip: { ...tooltip, trigger: 'item', formatter: tip },
       xAxis: { type: 'category', position: 'top', data: columns.map(column => column.short), ...quiet, splitLine: { show: false },
         axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11 } },
       yAxis: { type: 'category', inverse: true, data: rows.map(row => row.name), ...quiet, splitLine: { show: false },
-        axisLabel: { color: palette.ink, fontFamily: font, fontSize: 12, formatter: value => truncate(value, 18) } },
-      series: [{ type: 'custom', renderItem, encode: { x: 0, y: 1 },
+        axisLabel: { margin: 14, color: palette.ink, fontFamily: font, fontSize: 12, fontWeight: 500, formatter: value => truncate(value, 18) } },
+      series: [{ type: 'custom', renderItem, encode: { x: 0, y: 1 }, cursor: 'pointer',
         data: cells.map(({ cell, x, y }) => ({ value: [x, y, cell.eri ?? NaN], filter: cell.eri == null ? null : cell.filter })) }],
     } : null,
     table: {
@@ -448,7 +484,9 @@ export function heatmapChart(view, rules) {
   };
 }
 
-// ---------- Desviación valorizada (barras divergentes) ----------
+// ---------- Desviación valorizada (barras agrupadas desde cero) ----------
+// Faltantes y excedentes comparten un mismo eje que empieza en cero: la longitud de cada barra es proporcional
+// a su monto. El monto va en la punta de la barra y el neto en la columna derecha.
 
 export function deviationChart(kind, view) {
   const byFamily = kind === 'family';
@@ -456,56 +494,57 @@ export function deviationChart(kind, view) {
   const { currency, symbol } = view;
   const noun = byFamily ? 'familia' : view.byLocation ? 'ubicación' : 'almacén';
   const has = rows.some(row => (row.short || 0) > 0 || (row.over || 0) > 0);
-  const extent = Math.max(1, ...rows.map(row => Math.max(row.short || 0, row.over || 0))) * 1.75;
+  const largest = Math.max(1, ...rows.map(row => Math.max(row.short || 0, row.over || 0)));
   const totalShort = rows.reduce((sum, row) => sum + (row.short || 0), 0);
-  const height = clamp(Math.min(rows.length, 14) * 36 + 56, 200, 520);
-  const label = position => ({ show: true, position, distance: 6, color: palette.ink, fontFamily: font, fontSize: 11, fontWeight: 600,
-    formatter: params => (Math.abs(params.value) > 0 ? compactMoney(Math.abs(params.value), currency) : '') });
+  const totalOver = rows.reduce((sum, row) => sum + (row.over || 0), 0);
+  const height = clamp(Math.min(rows.length, 12) * 52 + 48, 180, 680);
+  const label = {
+    show: true, position: 'right', distance: 6, color: palette.ink, fontFamily: font, fontSize: 11, fontWeight: 600,
+    formatter: params => (params.value > 0 ? compactMoney(params.value, currency) : ''),
+  };
   const tip = params => {
     const row = rows[params[0]?.dataIndex ?? 0];
-    const share = totalShort > 0 && row.short != null ? ` · ${percentage(row.short / totalShort * 100)} del total` : '';
-    return [row.name, `Faltantes ${money(row.short, currency)}${share}`, `Excedentes ${money(row.over, currency)}`,
-      `Neto ${signedMoney(row.net, currency)}`, row.filter ? null : 'Agrupa el resto de familias.'].filter(Boolean).join('\n');
+    const part = (value, total) => total > 0 && value != null ? ` · ${percentage(value / total * 100)} del total` : '';
+    return [row.name, `Faltantes ${money(row.short, currency)}${part(row.short, totalShort)}`,
+      `Excedentes ${money(row.over, currency)}${part(row.over, totalOver)}`, `Neto ${signedMoney(row.net, currency)}`,
+      row.filter ? 'Clic para filtrar el dashboard' : 'Agrupa el resto de familias.'].filter(Boolean).join('\n');
   };
   const totals = view.deviation.totals;
+  const bar = (name, color, pick) => ({
+    name, type: 'bar', barMaxWidth: 12, barGap: '40%', barCategoryGap: '40%', label,
+    itemStyle: { color, borderRadius: 6 },
+    emphasis: { focus: 'none', itemStyle: { opacity: .85 } },
+    data: rows.map(row => ({ value: pick(row) || 0, filter: row.filter })),
+  });
   return {
     id: byFamily ? 'desviacion-familia' : 'desviacion-almacen',
     title: byFamily ? 'Desviación valorizada por familia' : `Desviación valorizada por ${noun}`,
     subtitle: byFamily
-      ? `Las familias con más faltantes, en ${symbol}. El resto se agrupa en «Otras familias».`
-      : `Faltantes a la izquierda y excedentes a la derecha, en ${symbol}. Ordenado de mayor a menor faltante.`,
+      ? `Faltantes y excedentes en ${symbol} de las familias con más faltantes. El resto se agrupa al final.`
+      : `Faltantes y excedentes en ${symbol} de cada ${noun}, de mayor a menor faltante. A la derecha, el neto.`,
     legend: [{ label: 'Faltantes', color: palette.short }, { label: 'Excedentes', color: palette.over }],
     height,
-    note: byFamily
-      ? 'Montos de la última auditoría de cada ubicación.'
-      : 'Montos de la última auditoría de cada ubicación. Neto = excedentes − faltantes.',
+    note: 'Montos de la última auditoría de cada ubicación. Neto = excedentes − faltantes.',
     empty: `No hay diferencias valorizadas en ${symbol} para esta selección.`,
     option: has ? {
-      grid: { ...grid, top: 8, right: 8 },
+      grid: { ...grid, top: 6, right: 12, bottom: 4 },
       tooltip: { ...tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(11,46,77,.05)' } }, formatter: tip },
-      xAxis: { type: 'value', min: -extent, max: extent, splitNumber: 4, splitLine, ...quiet,
-        axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11, showMinLabel: false, showMaxLabel: false, formatter: value => compactMoney(Math.abs(value), currency) } },
+      xAxis: { type: 'value', min: 0, max: largest * 1.4, splitNumber: 4, splitLine, ...quiet,
+        axisLabel: { color: palette.muted, fontFamily: font, fontSize: 11, showMaxLabel: false, hideOverlap: true, formatter: value => compactMoney(value, currency) } },
       yAxis: [
         { type: 'category', inverse: true, data: rows.map(row => row.name), ...quiet,
-          axisLabel: { color: palette.ink, fontFamily: font, fontSize: 12, formatter: value => truncate(value, 18) } },
+          axisLabel: { color: palette.ink, fontFamily: font, fontSize: 12, width: 150, overflow: 'truncate', margin: 12 } },
         { type: 'category', inverse: true, position: 'right', data: rows.map(row => row.key), ...quiet,
-          axisLabel: { fontFamily: font, fontSize: 11, formatter: (_, index) => {
+          axisLabel: { fontFamily: font, fontSize: 11, margin: 12, formatter: (_, index) => {
             const net = rows[index]?.net;
             if (net == null) return '';
-            return `{l|Neto} {${net < 0 ? 'bad' : 'ink'}|${net < 0 ? '−' : ''}${compactMoney(Math.abs(net), currency)}}`;
-          }, rich: { l: { color: palette.muted, fontFamily: font, fontSize: 11 },
-            bad: { color: palette.badText, fontWeight: 600, fontFamily: font, fontSize: 11 },
-            ink: { color: palette.ink, fontWeight: 600, fontFamily: font, fontSize: 11 } } } },
+            return `{l|Neto}\n{${net < 0 ? 'bad' : 'ink'}|${net < 0 ? '−' : net > 0 ? '+' : ''}${compactMoney(Math.abs(net), currency)}}`;
+          }, rich: { l: { color: palette.muted, fontFamily: font, fontSize: 10, align: 'right' },
+            bad: { color: palette.badText, fontWeight: 700, fontFamily: font, fontSize: 12, align: 'right' },
+            ink: { color: palette.ink, fontWeight: 700, fontFamily: font, fontSize: 12, align: 'right' } } } },
       ],
-      dataZoom: zoomY(rows.length),
-      series: [
-        { name: 'Faltantes', type: 'bar', stack: 'dev', barMaxWidth: 18, label: label('left'),
-          itemStyle: { color: palette.short, borderRadius: [4, 0, 0, 4], borderColor: '#fff', borderWidth: 1 },
-          data: rows.map(row => ({ value: -(row.short || 0), filter: row.filter })) },
-        { name: 'Excedentes', type: 'bar', stack: 'dev', barMaxWidth: 18, label: label('right'),
-          itemStyle: { color: palette.over, borderRadius: [0, 4, 4, 0], borderColor: '#fff', borderWidth: 1 },
-          data: rows.map(row => ({ value: row.over || 0, filter: row.filter })) },
-      ],
+      dataZoom: zoomY(rows.length, 12),
+      series: [bar('Faltantes', palette.short, row => row.short), bar('Excedentes', palette.over, row => row.over)],
     } : null,
     table: {
       caption: `Faltantes, excedentes y neto por ${noun} en ${symbol}`,

@@ -2,31 +2,28 @@
    Indicador de sincronización de la cabecera y módulo de Configuración.
    ========================================================================= */
 
-/* ---------- Indicador de sincronización ---------- */
+/* ---------- Indicador de sincronización ----------
+   Al día: solo un punto y el texto en gris, sin caja. Actualizando: el punto gira, en azul.
+   Sin conexión: se vuelve una píldora roja, porque ahí sí hace falta que se note. */
 .sync-status {
-  display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px;
-  border: 1px solid #cfe6d8; border-radius: 999px; background: #f1f8f4; color: #1f6b43;
-  font-family: inherit; font-size: 12px; font-weight: 650; white-space: nowrap; cursor: pointer;
-  transition: background .2s, border-color .2s, color .2s, box-shadow .2s;
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--ink-muted, #5b6b7d);
+  font-family: inherit; font-size: 12px; font-weight: 550; letter-spacing: .01em; white-space: nowrap; cursor: pointer;
+  transition: background .2s, border-color .2s, color .2s;
 }
-.sync-status:hover:not(:disabled) { box-shadow: 0 0 0 4px #2f7d4f1a; }
+.sync-status:hover:not(:disabled) { background: #f2f5f8; color: var(--ink, #1f2d3d); }
 .sync-status:disabled { cursor: progress; }
-.sync-status i { position: relative; width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
-.sync-status[data-state="online"] i::after {
-  content: ''; position: absolute; inset: 0; border-radius: 50%; background: currentColor; animation: pulse 2.4s ease-out infinite;
-}
-.sync-status small { padding-left: 7px; border-left: 1px solid currentColor; color: #4f7a62; font-size: 11px; font-weight: 550; border-left-color: #2f7d4f40; }
-.sync-status[data-state="syncing"] { border-color: #d3e1f2; background: #f1f6fc; color: #1f5fa8; }
-.sync-status[data-state="syncing"] i { background: transparent; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
-.sync-status[data-state="offline"] { border-color: #f3d0cc; background: #fdf1f0; color: #b42318; }
-.sync-status[data-state="offline"] small { color: #b42318; border-left-color: #b4231840; text-decoration: underline; text-underline-offset: 2px; }
+.sync-status i { position: relative; width: 7px; height: 7px; flex: none; border-radius: 50%; background: #2f9e5f; box-shadow: 0 0 0 3px #2f9e5f1f; }
+.sync-status small { padding-left: 7px; border-left: 1px solid currentColor; font-size: 11px; font-weight: 550; }
+.sync-status[data-state="syncing"] { color: #1f5fa8; }
+.sync-status[data-state="syncing"] i { width: 9px; height: 9px; background: transparent; box-shadow: none; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.sync-status[data-state="offline"] { border-color: #f3d0cc; background: #fdf1f0; color: #b42318; font-weight: 650; }
+.sync-status[data-state="offline"]:hover:not(:disabled) { background: #fbe6e4; color: #b42318; }
+.sync-status[data-state="offline"] small { border-left-color: #b4231840; text-decoration: underline; text-underline-offset: 2px; }
 .sync-status:focus-visible { outline: 2px solid var(--mod); outline-offset: 2px; }
 
-@media (max-width: 1100px) {
-  .sync-status small { display: none; }
-}
 @media (max-width: 700px) {
-  .sync-status { width: 36px; padding: 0; justify-content: center; }
+  .sync-status { width: 32px; padding: 0; justify-content: center; }
   .sync-status .sync-label { display: none; }
   .sync-status[data-state="offline"] { width: auto; padding: 0 10px; }
   .sync-status[data-state="offline"] .sync-label { display: inline; }

@@ -1,0 +1,4 @@
+// Piezas comunes de los paneles: título, campo de texto y tabla simple.
+export function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div> }
+export function Field({label,value,onChange,placeholder,type='text'}) { return <label className="field"><span>{label}</span><input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} required/></label> }
+export function DataTable({headers,rows}) { return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>):<tr><td colSpan={headers.length} className="muted">Sin registros para mostrar</td></tr>}</tbody></table></div> }

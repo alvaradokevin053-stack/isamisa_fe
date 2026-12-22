@@ -10,11 +10,21 @@ export const LABEL_TEMPLATES = {
   compacta: { name: 'Compacta (térmica pequeña)', draw: drawCompact },
 };
 
+// Medidas admitidas de la etiqueta de bulto, en mm.
+export const RQ_LABEL_LIMITS = { width: [40, 300], height: [30, 300] };
+const inRange = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
+export const isValidRqLabelSize = (width, height) => inRange(width, RQ_LABEL_LIMITS.width) && inRange(height, RQ_LABEL_LIMITS.height);
+
 export function labelConfig(settings = {}) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}'); } catch { return {}; } })();
+  // Una medida guardada fuera de rango no se usa: la etiqueta saldría deformada o cortada.
+  const pick = (value, fallback, limits) => inRange(Number(value), limits) ? Number(value) : fallback;
+  const width = pick(settings.label_width_mm, 100, RQ_LABEL_LIMITS.width);
+  const height = pick(settings.label_height_mm, 70, RQ_LABEL_LIMITS.height);
+  const savedValid = isValidRqLabelSize(Number(saved.width), Number(saved.height));
   return {
-    width: Number(saved.width || settings.label_width_mm || 100),
-    height: Number(saved.height || settings.label_height_mm || 70),
+    width: savedValid ? Number(saved.width) : width,
+    height: savedValid ? Number(saved.height) : height,
     template: saved.template || 'estandar',
     printer: saved.printer || settings.label_printer || 'Navegador (PDF)',
   };
@@ -42,6 +52,8 @@ export async function buildLabelsPdf(labels, config) {
   const { width, height } = config;
   const orientation = width >= height ? 'landscape' : 'portrait';
   const doc = new jsPDF({ unit: 'mm', format: [width, height], orientation });
+  // La página del PDF mide exactamente la etiqueta; se pide al visor imprimirla al 100 %, sin «ajustar a la página».
+  doc.viewerPreferences({ PrintScaling: 'None' });
   const template = LABEL_TEMPLATES[config.template] || LABEL_TEMPLATES.estandar;
   for (const [index, label] of labels.entries()) {
     if (index) doc.addPage([width, height], orientation);

@@ -1,18 +1,21 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Boxes, Building2, CheckCircle2, ClipboardList, Layers, TrendingDown, TrendingUp, Download, FileSpreadsheet, LogOut, PackageCheck, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
+import { Boxes, Building2, CheckCircle2, Download, FileSpreadsheet, LogOut, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
 import { api, apiUpload, SESSION_EXPIRED_EVENT } from './api';
-import { CommandPalette, ModuleIllustration, Notice, shortcut, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
+import { CommandPalette, ModuleIllustration, Notice, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
 import { messageTone, moduleByLabel, modules, moduleStyle, readPrefs, writePrefs } from './moduleTheme';
 import { ChangePasswordScreen, IdleWarning, LoginScreen } from './AuthScreens';
 import { announceSignOut, clearTabSession, DEFAULT_IDLE_MINUTES, hasTabSession, markTabSession, otherTabIsSignedIn, recordActivity, useIdleTimeout, useSessionChannel } from './sessionGuard';
 import SettingsModule from './SettingsModule';
 import MasterData from './MasterData';
 import WarehouseStockList from './WarehouseStockList';
+import WelcomeScreen, { clearWelcome, markWelcomeSeen, welcomePending } from './WelcomeScreen';
+import { Field } from './panelUi';
 const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
 
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
 const RqModule = lazy(() => import('./rq/RqModule'));
+const ReportsModule = lazy(() => import('./ReportsModule'));
 
 const nav = modules.map(module => [module.label, module.icon, module.key]);
 function App() {
@@ -39,6 +42,7 @@ function App() {
   const [lastSync, setLastSync] = useState(null);
   const [prefs, setPrefs] = useState({});
   const [settingsTab, setSettingsTab] = useState('perfil');
+  const [welcome, setWelcome] = useState(false);
   useRipple();
   useSpotlight();
 
@@ -112,20 +116,24 @@ function App() {
   useEffect(() => {
     if (currentUser && !currentUser.must_change_password) refresh();
   }, [currentUser?.id, currentUser?.must_change_password, section]);
-  // Cada usuario conserva en este navegador sus preferencias: menú, módulo de inicio, animaciones y actualización automática.
+  // Cada usuario conserva en este navegador sus preferencias: menú, animaciones y actualización automática.
+  // Al ingresar siempre arranca en el primer módulo, Dashboard 360°; si no tiene acceso a él, en el primero
+  // que tenga habilitado (lo resuelve el efecto de permisos).
   useEffect(() => {
     if (!currentUser?.id) return;
     const saved = readPrefs(currentUser);
     setPrefs(saved);
     setSidebarCollapsed(Boolean(saved.collapsed));
-    const start = saved.startModule && saved.startModule !== 'last' ? saved.startModule : saved.section;
-    if (start && nav.some(([label]) => label === start)) setSection(start);
+    setSection(nav[0][0]);
   }, [currentUser?.id]);
+  // Bienvenida: una vez por ingreso (no al recargar la página), después de cambiar la contraseña si se pidió.
+  useEffect(() => {
+    if (currentUser?.id && !currentUser.must_change_password) setWelcome(welcomePending(currentUser));
+  }, [currentUser?.id, currentUser?.must_change_password]);
   const updatePrefs = useCallback(patch => {
     setPrefs(current => ({ ...current, ...patch }));
     if (currentUser?.id) writePrefs(currentUser, patch);
   }, [currentUser?.id]);
-  useEffect(() => { if (currentUser?.id) writePrefs(currentUser, { section }); }, [currentUser?.id, section]);
   const toggleSidebar = useCallback(() => setSidebarCollapsed(value => {
     if (currentUser?.id) writePrefs(currentUser, { collapsed: !value });
     return !value;
@@ -199,6 +207,8 @@ function App() {
   // Limpia todo lo de la sesión en esta pestaña; `notice` explica en el ingreso por qué se cerró.
   function endSession(notice = '') {
     clearTabSession();
+    clearWelcome();
+    setWelcome(false);
     setCurrentUser(null);
     setPrefs({});
     setLastSync(null);
@@ -264,14 +274,19 @@ function App() {
   refreshRef.current = refreshCurrent;
   const paletteItems = visibleModules.map(module => ({ ...module, current: module.label === section, run: () => goTo(module.label) }));
   const paletteActions = [
-    { label: sidebarCollapsed ? 'Expandir el menú lateral' : 'Contraer el menú lateral', description: `Atajo ${shortcut('B')}`, icon: PanelLeftClose, run: toggleSidebar },
+    { label: sidebarCollapsed ? 'Expandir el menú lateral' : 'Contraer el menú lateral', description: 'Muestra u oculta el menú de módulos', icon: PanelLeftClose, run: toggleSidebar },
     { label: 'Actualizar datos', description: `Vuelve a consultar ${section}`, icon: RefreshCw, run: refreshCurrent },
     { label: 'Mi perfil', description: 'Nombre, cargo y accesos de tu cuenta', icon: Settings, run: () => openSettings('perfil') },
     { label: 'Seguridad y contraseña', description: 'Cambia tu contraseña y revisa tus sesiones', icon: ShieldCheck, run: () => openSettings('seguridad') },
     { label: 'Preferencias', description: 'Módulo de inicio, menú, animaciones y actualización automática', icon: SlidersHorizontal, run: () => openSettings('preferencias') },
     { label: 'Cerrar sesión', description: 'Salir del sistema en este navegador', icon: LogOut, run: signOut },
   ];
-  return <div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}${prefs.reduceMotion?' reduce-motion':''}`} data-module={activeModule.key} style={moduleStyle(activeModule)}>
+  const closeWelcome = () => { markWelcomeSeen(currentUser); setWelcome(false); };
+  const welcomeScreen = welcome && <WelcomeScreen user={currentUser} hasAccess={hasAccess} modules={visibleModules} reduceMotion={Boolean(prefs.reduceMotion)}
+    onEnter={label => { closeWelcome(); goTo(label); }}
+    onOpenAudit={hasAccess('audits') ? audit => { closeWelcome(); openDashboardAudit(audit); } : null}/>;
+  // Con la bienvenida abierta, el sistema queda detrás sin recibir foco ni clics (y ya va cargando el Dashboard).
+  return <><div className={`shell ${sidebarCollapsed?'sidebar-collapsed':''}${prefs.reduceMotion?' reduce-motion':''}`} data-module={activeModule.key} style={moduleStyle(activeModule)} inert={welcome || undefined}>
     <Sidebar items={visibleModules} section={section} onSelect={goTo} collapsed={sidebarCollapsed} onToggle={toggleSidebar}
       open={menuOpen} onClose={() => setMenuOpen(false)} user={currentUser} onAccount={() => openSettings('perfil')} onSignOut={signOut}/>
     <main className="main">
@@ -280,15 +295,15 @@ function App() {
       <div className="notice-stack" aria-live="polite">
         {error ? <Notice message={error} tone={tone} onClose={closeError}/> : null}
       </div>
-      {idleDialog}
+      {!welcome && idleDialog}
       <CommandPalette open={paletteOpen} items={paletteItems} actions={paletteActions} onClose={() => setPaletteOpen(false)}/>
       <div className="content">
 <div className="module-enter" key={section}>
         {section==='Dashboard 360°' && hasAccess('dashboard') && <Suspense fallback={<div className="module-loading" role="status">Cargando dashboard…</div>}><ManagementDashboard refreshToken={dashboardRefresh} onSynced={markSynced} openAudit={hasAccess('audits')?openDashboardAudit:null} canViewPhotos={hasAccess('master_data')||hasAccess('audits')}/></Suspense>}
         {section==='Almacenes' && hasAccess('warehouses') && <WarehouseModule warehouses={warehouses} refresh={refresh} setError={setError}/>}
         {section==='Data maestras' && hasAccess('master_data') && <MasterData products={products} warehouses={warehouses} refresh={refresh} uploadFile={uploadFile} setError={setError}/>}
-        {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm} isAdmin={currentUser.role==='ADMIN'}/></Suspense>}
-        {section==='Reportes e históricos' && hasAccess('reports') && <ReportsModule warehouses={warehouses} setError={setError}/>}
+        {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm} isAdmin={currentUser.role==='ADMIN'} currentUserId={currentUser.id}/></Suspense>}
+        {section==='Reportes e históricos' && hasAccess('reports') && <Suspense fallback={<div className="module-loading" role="status">Cargando reportes…</div>}><ReportsModule warehouses={warehouses} setError={setError}/></Suspense>}
         {section==='RQ' && hasAccess('receipts') && <Suspense fallback={<div className="module-loading" role="status">Cargando RQ…</div>}><RqModule setError={setError}/></Suspense>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
         {section==='Configuración' && <SettingsModule tab={settingsTab} setTab={setSettingsTab} currentUser={currentUser} setCurrentUser={setCurrentUser}
@@ -296,9 +311,12 @@ function App() {
           sync={sync} checkServer={checkServer} onSynced={markSynced} setError={setError} signOut={signOut} onOpenModule={goTo} idleMinutes={idleMinutes}/>}
       </div>
       </div>
-      <footer>GRUPO ISAMISA · Sistema Integral de Gestión de Inventarios <span>Entorno de desarrollo</span></footer>
+      <footer>GRUPO ISAMISA · Sistema Integral de Gestión de Inventarios</footer>
     </main>
-  </div>;
+  </div>
+  {welcomeScreen}
+  {welcome && idleDialog}
+  </>;
 }
 
 function WarehouseModule({warehouses,refresh,setError}) {
@@ -356,33 +374,7 @@ function WarehouseModule({warehouses,refresh,setError}) {
   </section>;
 }
 
-function ReportsModule({warehouses,setError}) {
- const [warehouse,setWarehouse]=useState(''),[period,setPeriod]=useState(''),[data,setData]=useState(null),[busy,setBusy]=useState(false);
- async function run(){setBusy(true);try{const qs=new URLSearchParams();if(warehouse)qs.set('warehouse_id',warehouse);if(period)qs.set('period',period);setData(await api(`/api/dashboard/analysis?${qs.toString()}`));}catch(e){setError(e.message)}finally{setBusy(false)}}
- useEffect(()=>{run()},[]);
- const renderRows=(items,kind)=>items.map(x=>[x.code,x.description,x.family,x.units,Number(x.value||0).toLocaleString('es-PE',{minimumFractionDigits:2}),kind]);
- const money=value=>Number(value||0).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
- const total=items=>(items||[]).reduce((sum,x)=>sum+Number(x.value||0),0);
- const shortTotal=total(data?.top_shortages), overTotal=total(data?.top_surpluses);
- return <section className="panel reports-panel"><PanelTitle title="Diferencias valorizadas" icon={FileSpreadsheet}/>
-  <div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16} className={busy?'spin':''}/>{busy?'Consultando…':'Actualizar reporte'}</button></div>
-  {data&&<><div className="valuation-kpis report-kpis">
-   <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Líneas contadas</span><strong>{Number(data.counted_lines||0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
-   <div className="value-card" data-tone="bad"><i className="kpi-icon"><TrendingDown size={18}/></i><span>Faltantes valorizados</span><strong>{money(shortTotal)}</strong><small>{data.top_shortages?.length||0} productos con mayor faltante</small></div>
-   <div className="value-card" data-tone="good"><i className="kpi-icon"><TrendingUp size={18}/></i><span>Sobrantes valorizados</span><strong>{money(overTotal)}</strong><small>{data.top_surpluses?.length||0} productos con mayor sobrante</small></div>
-  </div>
-  <div className="report-columns">
-   <div className="report-block" data-tone="bad"><h3><TrendingDown size={16}/> Faltantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_shortages||[],'Faltante').map(r=>r.slice(0,5))}/></div>
-   <div className="report-block" data-tone="good"><h3><TrendingUp size={16}/> Sobrantes valorizados</h3><DataTable headers={['Código','Descripción','Familia','Unidades','Valor']} rows={renderRows(data.top_surpluses||[],'Sobrante').map(r=>r.slice(0,5))}/></div>
-  </div>
-  <div className="report-block"><h3><Layers size={16}/> Resumen por familia</h3><DataTable headers={['Familia','Faltante unidades','Faltante valor','Sobrante unidades','Sobrante valor']} rows={(data.family_summary||[]).map(x=>[x.family,x.shortage_units,money(x.shortage_value),x.surplus_units,money(x.surplus_value)])}/></div></>}
- </section>
-}
-
 function isConnectionError(error) {
   return !error?.status || error.status >= 502 || /failed to fetch|networkerror|load failed/i.test(error?.message || '');
 }
-function PanelTitle({title,subtitle,icon:Icon}) { return <div className="panel-title">{Icon && <span className="panel-title-icon"><Icon size={18}/></span>}<div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div> }
-function Field({label,value,onChange,placeholder,type='text'}) { return <label className="field"><span>{label}</span><input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} required/></label> }
-function DataTable({headers,rows}) { return <div className="table-wrap"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.length?rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>):<tr><td colSpan={headers.length} className="muted">Sin registros para mostrar</td></tr>}</tbody></table></div> }
 export default App;

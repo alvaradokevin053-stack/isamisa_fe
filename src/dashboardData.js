@@ -34,6 +34,14 @@ const withUnit = (text, unit) => text == null ? DASH : `${text} ${unit}`;
 export const integer = value => signed(value, 0, 0, false) ?? DASH;
 export const decimal = (value, digits = 1) => signed(value, digits, digits, false) ?? DASH;
 export const percentage = (value, digits = 1) => withUnit(signed(value, digits, digits, false), '%');
+// Porcentaje que no se redondea a engaño: 0.52 % no pasa a «1 %» ni 0.004 % a «0 %».
+export function share(value) {
+  const number = toNumber(value);
+  if (number == null) return DASH;
+  const abs = Math.abs(number);
+  if (abs > 0 && abs < 0.01) return `< 0.01 %`;
+  return percentage(number, abs > 0 && abs < 1 ? 2 : 1);
+}
 export const pp = (value, digits = 1) => withUnit(signed(value, digits, digits, true), 'pp');
 export const signedPercent = (value, digits = 1) => withUnit(signed(value, digits, digits, true), '%');
 export const pointChange = (current, previous) => current == null || previous == null ? null : Math.round((current - previous) * 100) / 100;

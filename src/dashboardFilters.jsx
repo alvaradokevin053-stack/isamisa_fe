@@ -33,7 +33,7 @@ const toDraft = rules => Object.fromEntries(RULE_FIELDS.map(({ key }) => [key, S
 
 // Cierra un panel flotante con Escape o con un clic fuera. Con Escape el foco vuelve al botón; tras un clic fuera,
 // solo si el foco quedó en el vacío, para no quitárselo al control que se acaba de pulsar.
-function useDismiss(open, wrapper, trigger, onClose) {
+export function useDismiss(open, wrapper, trigger, onClose) {
   const dismiss = useEffectEvent(escape => {
     const focused = document.activeElement;
     onClose();
@@ -78,7 +78,7 @@ const periodKey = values => `${values.period || ''}|${values.period_from || ''}|
 // Periodo: presets, mes único (solo se muestra) y rango personalizado que se valida antes de aplicarse.
 // La elección local (rango en edición o preset elegido) vale mientras el periodo no cambie por otra vía; así,
 // si dos presets dan el mismo rango (en diciembre, «Año» y «Últimos 12 meses»), se ve el que eligió la persona.
-function usePeriod(filters, presets, onChange) {
+export function usePeriod(filters, presets, onChange) {
   const active = activePeriod(filters, presets) || { id: 'all', label: '' };
   const key = periodKey(filters);
   const [draft, setDraft] = useState(null);   // {key, id: preset | 'custom', from, to, error}
@@ -109,7 +109,7 @@ function usePeriod(filters, presets, onChange) {
 }
 
 // Nombre de la ubicación de una auditoría, igual que en el selector de ubicación.
-function placeNamer(options) {
+export function placeNamer(options) {
   const warehouses = new Map(options.warehouses.map(row => [String(row.id), row.name]));
   const subwarehouses = new Map(options.subwarehouses.map(row => [String(row.id), row.name]));
   const split = new Set(options.subwarehouses.map(row => String(row.warehouse_id)));
@@ -122,7 +122,7 @@ function placeNamer(options) {
   };
 }
 
-function chipValue(key, filters, names) {
+export function chipValue(key, filters, names) {
   if (filled(names?.[key])) return names[key];
   const value = filters[key];
   if (key === 'status') return auditStatus(value);
@@ -131,7 +131,7 @@ function chipValue(key, filters, names) {
 }
 
 // Lista desplegable que conserva el valor actual aunque ya no venga en las opciones.
-function Choice({ label, value, onChange, options, placeholder, fallback, className = '' }) {
+export function Choice({ label, value, onChange, options, placeholder, fallback, className = '' }) {
   const current = filled(value) ? String(value) : '';
   const missing = current && !options.some(option => option.value === current);
   return <label className={`ii-field ${className}`.trim()}><span>{label}</span>
@@ -144,7 +144,7 @@ function Choice({ label, value, onChange, options, placeholder, fallback, classN
 }
 
 // El backend filtra por código exacto: el texto se aplica al elegir un código de la lista, con Enter o al salir del campo.
-function SkuField({ id, value, skus, onChange }) {
+export function SkuField({ id, value, skus, onChange }) {
   const [draft, setDraft] = useState(null);
   const text = draft?.base === value ? draft.text : value;
   const suggestions = useMemo(() => {
@@ -362,7 +362,16 @@ export function RulesPopover({ rules, onSave }) {
   </div>;
 }
 
-export function ExportMenu({ disabled = false, busy = '', onExport }) {
+// Opciones de exportación: reporte para correo (PDF, envío e imagen para el cuerpo) y datos en Excel.
+export const EXPORT_OPTIONS = [
+  { type: 'pdf', label: 'Reporte PDF con gráficos', hint: 'Resumen ejecutivo, gráficos y detalle' },
+  { type: 'share', label: 'Enviar por correo', hint: 'Adjunta el PDF en tu correo' },
+  { type: 'image', label: 'Copiar resumen como imagen', hint: 'Para pegar en el cuerpo del correo' },
+  { type: 'xlsx', label: 'Excel con los datos filtrados', hint: 'Una hoja por sección' },
+];
+const BUSY_LABELS = { pdf: 'Preparando PDF…', share: 'Preparando envío…', image: 'Preparando imagen…', xlsx: 'Preparando Excel…' };
+
+export function ExportMenu({ disabled = false, busy = '', onExport, options = EXPORT_OPTIONS }) {
   const [open, setOpen] = useState(false);
   const wrapper = useRef(null);
   const trigger = useRef(null);
@@ -370,7 +379,7 @@ export function ExportMenu({ disabled = false, busy = '', onExport }) {
   const start = useRef('first');
   const id = useId();
   const blocked = Boolean(disabled || busy);
-  const label = busy === 'pdf' ? 'Preparando PDF…' : busy === 'xlsx' ? 'Preparando Excel…' : busy ? 'Preparando…' : 'Exportar';
+  const label = BUSY_LABELS[busy] || (busy ? 'Preparando…' : 'Exportar');
   useDismiss(open, wrapper, trigger, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
@@ -419,12 +428,10 @@ export function ExportMenu({ disabled = false, busy = '', onExport }) {
     <span className="ii-sr-only" aria-live="polite">{busy ? label : ''}</span>
     {open && <div ref={menu} className="ii-export-menu" id={`${id}-menu`} role="menu" aria-labelledby={`${id}-trigger`}
       onKeyDown={menuKey}>
-      <button type="button" role="menuitem" tabIndex={-1} aria-disabled={blocked || undefined} onClick={() => choose('pdf')}>
-        Reporte PDF de esta vista
-      </button>
-      <button type="button" role="menuitem" tabIndex={-1} aria-disabled={blocked || undefined} onClick={() => choose('xlsx')}>
-        Excel con los datos filtrados
-      </button>
+      {options.map(option => <button key={option.type} type="button" role="menuitem" tabIndex={-1} aria-disabled={blocked || undefined}
+        className={option.type === 'xlsx' ? 'ii-export-separated' : undefined} onClick={() => choose(option.type)}>
+        <span className="ii-export-label">{option.label}</span>{option.hint && <small>{option.hint}</small>}
+      </button>)}
     </div>}
   </div>;
 }

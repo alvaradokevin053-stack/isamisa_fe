@@ -151,7 +151,6 @@ export function Matrix({ rows = [], columns = [], rules = defaults, open, export
     <header className="ii-card-head">
       <div>
         <h3 id={`${id}-title`}>Matriz de desempeño por ubicación</h3>
-        <p>Última auditoría frente al cierre anterior del mismo tipo.</p>
       </div>
       <div className="ii-matrix-tools">
         {expanded ? <>

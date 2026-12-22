@@ -48,7 +48,6 @@ export function OpenAudits({ view, onOpen }) {
   return <section className="ii-card ii-open" aria-labelledby={`${id}-title`}>
     <header className="ii-card-head">
       <div><h3 id={`${id}-title`}>Auditorías en curso</h3></div>
-      <p className="ii-open-stages">Etapas: conteo, evaluación, conciliación y cierre</p>
     </header>
     {!items.length ? <p className="ii-empty">No hay auditorías abiertas en esta selección.</p> : <>
       <ul className="ii-open-grid" id={`${id}-list`}>{shown.map(item => {

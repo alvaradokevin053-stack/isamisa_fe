@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { version as appVersion } from '../package.json';
 import { api } from './api';
-import { Avatar, shortcut } from './AppShell';
+import { Avatar, shortcut, showsKeyHints } from './AppShell';
 import { moduleStyle } from './moduleTheme';
 import { ConfirmDialog, PasswordInput, Segmented, SettingsCard, StrengthMeter } from './settingsUi';
 import { describeDevice, formatClock, formatDate, passwordStrength, timeAgo, useNow } from './settingsUtils';
@@ -189,22 +189,15 @@ function PreferenceRow({ title, description, children }) {
   return <div className="settings-pref-row"><div><b>{title}</b>{description && <small>{description}</small>}</div><div className="settings-pref-control">{children}</div></div>;
 }
 
-function PreferencesSection({ modules, prefs, updatePrefs, sidebarCollapsed, toggleSidebar, setError }) {
-  const startModule = prefs.startModule || 'last';
+function PreferencesSection({ modules, prefs, updatePrefs, sidebarCollapsed, toggleSidebar, setError, keyHints }) {
   return <SettingsCard icon={SlidersHorizontal} title="Preferencias" description="Se guardan en este navegador."
     action={<button type="button" className="secondary compact-btn" onClick={() => {
-      updatePrefs({ startModule: 'last', autoRefresh: 0, reduceMotion: false });
+      updatePrefs({ autoRefresh: 0, reduceMotion: false });
       if (sidebarCollapsed) toggleSidebar();
       setError('Preferencias restablecidas.');
     }}><RotateCcw size={14}/> Restablecer</button>}>
     <div className="settings-pref-list">
-      <PreferenceRow title="Módulo al ingresar" description="Lo primero que verás al iniciar sesión.">
-        <select className="settings-select" value={startModule} onChange={event => updatePrefs({ startModule: event.target.value })}>
-          <option value="last">El último que abrí</option>
-          {modules.map(module => <option key={module.key} value={module.label}>{module.label}</option>)}
-        </select>
-      </PreferenceRow>
-      <PreferenceRow title="Menú lateral" description={`En computadoras. También con ${shortcut('B')}.`}>
+      <PreferenceRow title="Menú lateral" description={keyHints ? `En computadoras. También con ${shortcut('B')}.` : 'En computadoras.'}>
         <Segmented label="Menú lateral" value={sidebarCollapsed ? 'collapsed' : 'expanded'}
           options={[['expanded', 'Expandido'], ['collapsed', 'Contraído']]}
           onChange={value => { if ((value === 'collapsed') !== sidebarCollapsed) toggleSidebar(); }}/>
@@ -235,7 +228,7 @@ const shortcuts = [
   ['Esc', 'Cierra la ventana abierta'],
 ];
 
-function SystemSection({ sync, checkServer, onSynced }) {
+function SystemSection({ sync, checkServer, onSynced, keyHints }) {
   const [check, setCheck] = useState(null);
   const [checking, setChecking] = useState(false);
   const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
@@ -280,9 +273,9 @@ function SystemSection({ sync, checkServer, onSynced }) {
         {check?.at && ` · Verificado a las ${formatClock(check.at)}`}</p>
     </SettingsCard>
 
-    <SettingsCard icon={Keyboard} title="Atajos de teclado">
+    {keyHints && <SettingsCard icon={Keyboard} title="Atajos de teclado">
       <ul className="settings-shortcuts">{shortcuts.map(([keys, text]) => <li key={text}><kbd>{keys}</kbd><span>{text}</span></li>)}</ul>
-    </SettingsCard>
+    </SettingsCard>}
   </>;
 }
 
@@ -291,12 +284,13 @@ function SystemSection({ sync, checkServer, onSynced }) {
 export default function SettingsModule({ tab, setTab, currentUser, setCurrentUser, modules, prefs, updatePrefs, sidebarCollapsed, toggleSidebar,
   sync, checkServer, onSynced, setError, signOut, onOpenModule, idleMinutes }) {
   const isAdmin = currentUser.role === 'ADMIN';
+  const keyHints = showsKeyHints(currentUser);
   const tabs = [
     ['perfil', 'Mi perfil', UserRound, 'Nombre, cargo y accesos'],
     ['seguridad', 'Seguridad', ShieldCheck, 'Contraseña y sesiones'],
-    ['preferencias', 'Preferencias', SlidersHorizontal, 'Inicio, menú y animaciones'],
+    ['preferencias', 'Preferencias', SlidersHorizontal, 'Menú, actualización y animaciones'],
     ...(isAdmin ? [['usuarios', 'Usuarios y permisos', Users, 'Cuentas y accesos del equipo']] : []),
-    ['sistema', 'Sistema', Activity, 'Conexión, versión y atajos'],
+    ['sistema', 'Sistema', Activity, keyHints ? 'Conexión, versión y atajos' : 'Conexión y versión'],
   ];
   const active = tabs.some(([key]) => key === tab) ? tab : 'perfil';
 
@@ -312,9 +306,9 @@ export default function SettingsModule({ tab, setTab, currentUser, setCurrentUse
       {active === 'perfil' && <ProfileSection currentUser={currentUser} setCurrentUser={setCurrentUser} modules={modules} setError={setError} onOpenModule={onOpenModule}/>}
       {active === 'seguridad' && <SecuritySection currentUser={currentUser} setError={setError} signOut={signOut} idleMinutes={idleMinutes}/>}
       {active === 'preferencias' && <PreferencesSection modules={modules} prefs={prefs} updatePrefs={updatePrefs}
-        sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar} setError={setError}/>}
+        sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar} setError={setError} keyHints={keyHints}/>}
       {active === 'usuarios' && isAdmin && <UserManagement currentUser={currentUser} setCurrentUser={setCurrentUser} setError={setError}/>}
-      {active === 'sistema' && <SystemSection sync={sync} checkServer={checkServer} onSynced={onSynced}/>}
+      {active === 'sistema' && <SystemSection sync={sync} checkServer={checkServer} onSynced={onSynced} keyHints={keyHints}/>}
     </div>
   </div>;
 }

@@ -1,7 +1,9 @@
-// Contenido corto: menos m\u00f3dulos en el QR, que se lee m\u00e1s r\u00e1pido incluso en etiquetas peque\u00f1as.
-// El esc\u00e1ner solo necesita `type` y `code`; las etiquetas anteriores (con descripci\u00f3n) se siguen leyendo.
-export function getQrPayload(product, location) {
-  return JSON.stringify({ type: 'inventory-product', code: product.code, location: location.code });
+// El QR lleva solo el SKU: con ~10 caracteres es un QR de 21×21 módulos (el JSON anterior necesitaba 37×37),
+// así cada módulo sale 1,8 veces más grande en la misma etiqueta y se lee de lejos, con poca luz o en etiquetas
+// chicas. También lo lee cualquier lector de mano como texto. La ubicación ya va impresa en la etiqueta.
+// Las etiquetas impresas antes (JSON con `type` y `code`, o código de barras SKU|U.M.|ubicación) se siguen leyendo.
+export function getQrPayload(product) {
+  return String(product.code ?? '').trim();
 }
 
 // Lee el c\u00f3digo de producto de una etiqueta QR de inventario; si el texto no es una etiqueta, lo devuelve tal cual.

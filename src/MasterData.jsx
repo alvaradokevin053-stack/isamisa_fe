@@ -17,15 +17,16 @@ function locationParams(location) {
   return params;
 }
 
-function LocationSelect({ label, warehouses, subwarehouses, value, onChange, activeOnly = false, disabled = false }) {
+// Solo lista ubicaciones activas: un almacén o subalmacén desactivado se oculta de Data Maestra.
+function LocationSelect({ label, placeholder, warehouses, subwarehouses, value, onChange, disabled = false }) {
   return <label className="field">
     <span>{label}</span>
     <select value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
-      <option value="">{activeOnly ? 'Seleccionar destino' : 'Todas las ubicaciones'}</option>
-      {warehouses.filter(warehouse => !activeOnly || warehouse.active).map(warehouse =>
+      <option value="">{placeholder}</option>
+      {warehouses.filter(warehouse => warehouse.active).map(warehouse =>
         <optgroup key={warehouse.id} label={`${warehouse.code} · ${warehouse.name}`}>
           <option value={String(warehouse.id)}>{warehouse.name} · Principal</option>
-          {subwarehouses.filter(sub => sub.warehouse_id === warehouse.id && (!activeOnly || sub.active)).map(sub =>
+          {subwarehouses.filter(sub => sub.warehouse_id === warehouse.id && sub.active).map(sub =>
             <option key={sub.id} value={`${warehouse.id}:${sub.id}`}>{sub.code} · {sub.name}</option>
           )}
         </optgroup>
@@ -269,7 +270,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
     </div>
     <Indicators summary={overview?.summary}/>
     <div className="stock-scope">
-      <LocationSelect label="Filtrar panel, catálogo e historial" warehouses={warehouses} subwarehouses={subwarehouses}
+      <LocationSelect label="Filtrar panel, catálogo e historial" placeholder="Todas las ubicaciones" warehouses={warehouses} subwarehouses={subwarehouses}
         value={scope} onChange={changeScope} disabled={busy}/>
     </div>
 
@@ -290,8 +291,8 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
           <button type="button" className="secondary" onClick={() => exportStockExcel([], 'Plantilla_DM_Stock.xlsx').catch(err => setLocalError(err.message))}><Download size={16}/> Descargar plantilla</button>
         </div>
         <div className="stock-load-grid">
-          <LocationSelect label="Almacén o subalmacén de destino" warehouses={warehouses} subwarehouses={subwarehouses}
-            value={destination} disabled={busy} activeOnly onChange={value => { setDestination(value); setPreview(null); }}/>
+          <LocationSelect label="Almacén o subalmacén de destino" placeholder="Seleccionar destino" warehouses={warehouses} subwarehouses={subwarehouses}
+            value={destination} disabled={busy} onChange={value => { setDestination(value); setPreview(null); }}/>
           <label className={`stock-file-drop ${!destination || busy ? 'disabled' : ''}`}>
             <input ref={fileInput} type="file" accept=".xlsx" aria-label="Seleccionar Excel de stock" disabled={!destination || busy}
               onChange={event => { setFile(event.target.files[0] || null); setPreview(null); setLocalError(''); }}/>

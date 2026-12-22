@@ -1,89 +1,27 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight, Check, ListPlus, MapPin, Minus, Plus, Printer, QrCode, RefreshCw, Ruler, Save, Search, Trash2, X
 } from 'lucide-react';
-import QRCode from 'qrcode';
 import { codeFromLabelText, getQrPayload } from './inventoryLabels';
 import {
+  LABEL_STORAGE as STORAGE, LabelArtwork, LabelPrintSheet, mm, printWhenReady, qrImage, readStorage, useCalibration, useFontsSettled, useLabelFonts, writeStorage
+} from './labelPrint';
+import { PrintChecklist, PrinterCalibration } from './LabelPrecision';
+import {
   LABEL_PRESETS, MAX_LABEL_MM, MIN_LABEL_MM, computeLabelLayout, isValidLabelSize, loadMonochromeLogo,
-  orientationOf, resetTextMeasurements
+  orientationOf
 } from './labelLayout';
 import { api } from './api';
 import './labels.css';
 
 const MM_TO_PX = 96 / 25.4;
 const PAGE_SIZE = 30;
-const STORAGE = { size: 'isamisa:labels:size', saved: 'isamisa:labels:saved-sizes', frame: 'isamisa:labels:frame' };
-
-function readStorage(key, fallback) {
-  try {
-    const value = JSON.parse(localStorage.getItem(key));
-    return value ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeStorage(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* almacenamiento no disponible */ }
-}
-
 function normalizeText(value) {
   return String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 
 const sizeKey = (width, height) => `${width}x${height}`;
 const formatMm = value => Number(value).toLocaleString('es-PE', { maximumFractionDigits: 1 });
-const mm = value => `${value}mm`;
-const place = box => ({ left: mm(box.x), top: mm(box.y), width: mm(box.width), height: mm(box.height) });
-
-// Las medidas de texto dependen de la fuente: se recalculan cuando Montserrat termina de cargar.
-function useLabelFonts() {
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let active = true;
-    if (!document.fonts?.load) return undefined;
-    Promise.all([document.fonts.load('800 20px Montserrat'), document.fonts.load('700 20px Montserrat')])
-      .then(() => document.fonts.ready)
-      .then(() => { if (active) { resetTextMeasurements(); setVersion(value => value + 1); } })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
-  return version;
-}
-
-// ---------- Etiqueta ----------
-function LabelArtwork({ layout, code, unit, location, qrCode, logo }) {
-  const border = mm(layout.stroke);
-  const radius = mm(layout.radius);
-  const { description, sku } = layout;
-  return <article className="label-sheet" data-orientation={layout.orientation}
-    style={{ width: mm(layout.width), height: mm(layout.height) }}>
-    {layout.frame && <div className="label-frame" style={{ ...place(layout.frame), borderWidth: mm(layout.stroke * 1.3), borderRadius: mm(layout.frame.radius) }}/>}
-    <div className="label-logo" style={place(layout.logo)}>{logo && <img src={logo} alt="Grupo Isamisa"/>}</div>
-    <div className="label-box label-sku" style={{ ...place(sku.box), borderWidth: border, borderRadius: radius }}>
-      <small style={{ fontSize: mm(sku.caption) }}>SKU</small>
-      <b style={{ fontSize: mm(sku.value) }}>{code}</b>
-    </div>
-    <div className="label-rule" style={place(layout.rule)}/>
-    <div className="label-accent" style={place(description.accent)}/>
-    <strong className="label-description" style={{ left: mm(description.x), top: mm(description.y), fontSize: mm(description.size), lineHeight: description.lineHeight }}>
-      {description.lines.map((line, index) => <span key={index}>{line}</span>)}
-    </strong>
-    <div className="label-box label-unit" style={{ ...place(layout.unit.box), borderWidth: border, borderRadius: radius, padding: mm(layout.unit.padding) }}>
-      <small style={{ fontSize: mm(layout.unit.caption) }}>U.M.</small>
-      <b style={{ fontSize: mm(layout.unit.value) }}>{unit || '—'}</b>
-    </div>
-    <div className="label-box label-location" style={{ ...place(layout.location.box), borderWidth: border, borderRadius: radius, padding: mm(layout.location.padding) }}>
-      <MapPin style={{ width: mm(layout.location.pin), height: mm(layout.location.pin) }} strokeWidth={2.4} aria-hidden="true"/>
-      <b style={{ fontSize: mm(layout.location.value) }}>{location || '—'}</b>
-    </div>
-    {qrCode
-      ? <img className="label-qr" src={qrCode} alt={`QR del producto ${code}`} style={place(layout.qr)}/>
-      : <div className="label-qr label-qr-pending" style={place(layout.qr)}><QrCode/></div>}
-  </article>;
-}
 
 // ---------- Medida ----------
 function SizeThumb({ width, height }) {
@@ -463,8 +401,7 @@ export default function LabelModule({ warehouses, products, setError }) {
     setGeneratorError('');
     Promise.all(payloads.map(async payload => {
       if (qrCodes[payload]) return [payload, qrCodes[payload]];
-      const svg = await QRCode.toString(payload, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
-      return [payload, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`];
+      return [payload, await qrImage(payload)];
     }))
       .then(entries => { if (active) setQrCodes(Object.fromEntries(entries)); })
       .catch(error => { if (active) setGeneratorError(`No se pudo generar el QR: ${error.message}`); });
@@ -478,7 +415,15 @@ export default function LabelModule({ warehouses, products, setError }) {
   const previewScale = Math.min(3.2, 460 / (size.width * MM_TO_PX), 340 / (size.height * MM_TO_PX));
   const queuedCount = queue.reduce((total, item) => total + item.quantity, 0);
   const qrReady = queue.every(item => qrCodes[getQrPayload(item.product, item.location)]);
-  const canPrint = queue.length > 0 && qrReady && sizeValid && !generatorError;
+  const fontsReady = useFontsSettled();
+  // La hoja de impresión se monta solo al imprimir: así no se mezcla con otra hoja (por ejemplo, la de prueba).
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (!printing) return;
+    printWhenReady().finally(() => setPrinting(false));
+  }, [printing]);
+  const calibration = useCalibration();
+  const canPrint = queue.length > 0 && qrReady && sizeValid && fontsReady && !generatorError;
 
   function addProduct(product) {
     if (!location) return 0;
@@ -520,7 +465,7 @@ export default function LabelModule({ warehouses, products, setError }) {
     setPreviewKey('');
   }
 
-  const printLabels = queue.flatMap(item => Array.from({ length: item.quantity }, (_, index) => ({ ...item, printKey: `${item.key}-${index}` })));
+  const printLabels = queue.map(item => ({ ...item, layout: layouts.get(item.key), qr: qrCodes[getQrPayload(item.product, item.location)] }));
 
   return <section className="panel label-module">
     <div className="label-module-heading">
@@ -603,18 +548,16 @@ export default function LabelModule({ warehouses, products, setError }) {
               <button type="button" className="label-remove-button" onClick={() => removeProduct(item.key)} aria-label={`Quitar ${item.product.code}`}><Trash2 size={15}/></button>
             </li>)}</ul>
             : <div className="label-empty">La cola está vacía.</div>}
-          <button type="button" className="primary label-print-button" disabled={!canPrint} onClick={() => { if (canPrint) window.print(); }}>
+          <button type="button" className="primary label-print-button" disabled={!canPrint || printing} onClick={() => { if (canPrint) setPrinting(true); }}>
             <Printer size={16}/> Imprimir {queuedCount ? `${queuedCount} ${queuedCount === 1 ? 'etiqueta' : 'etiquetas'}` : ''}
           </button>
           {!sizeValid && queue.length > 0 && <p className="label-error">Corrige la medida para imprimir.</p>}
+          {sizeValid && <PrintChecklist width={size.width} height={size.height}/>}
+          <PrinterCalibration width={size.width} height={size.height} disabled={!sizeValid}/>
         </section>
       </aside>
     </div>
 
-    {createPortal(<div className="label-print-area label-print-root" aria-hidden="true">
-      <style>{`@media print { @page { size: ${size.width}mm ${size.height}mm; margin: 0; } }`}</style>
-      {printLabels.map(item => <LabelArtwork key={item.printKey} layout={layouts.get(item.key)} code={item.product.code} unit={item.product.unit}
-        location={item.location.code} qrCode={qrCodes[getQrPayload(item.product, item.location)]} logo={logo}/>)}
-    </div>, document.body)}
+    {printing && printLabels.length > 0 && <LabelPrintSheet labels={printLabels} logo={logo} settings={{ ...size, frame }} calibration={calibration}/>}
   </section>;
 }

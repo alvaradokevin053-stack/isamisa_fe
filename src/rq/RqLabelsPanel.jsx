@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Download, Eye, Loader2, Printer, QrCode, Settings2 } from 'lucide-react';
 import { post } from './rqModel';
 import { Dialog, Empty, Field, ReasonDialog, Tag } from './RqUi';
-import { LABEL_TEMPLATES, buildLabelsPdf, labelConfig, printPdf, saveLabelConfig } from './rqLabels';
+import { LABEL_TEMPLATES, RQ_LABEL_LIMITS, buildLabelsPdf, isValidRqLabelSize, labelConfig, printPdf, saveLabelConfig } from './rqLabels';
+import { PrintChecklist } from '../LabelPrecision';
 
 // Acciones de etiquetas: vista previa, imprimir una o todas, PDF, reimpresión auditada y configuración de impresora.
 export default function RqLabelsPanel({ labels, ctx, onPrinted, disabled, title = 'Etiquetas por bulto' }) {
@@ -66,20 +67,26 @@ export default function RqLabelsPanel({ labels, ctx, onPrinted, disabled, title 
 }
 
 function PrinterDialog({ config, onSave, onClose }) {
-  const [form, setForm] = useState(config);
+  const [form, setForm] = useState({ ...config, width: String(config.width), height: String(config.height) });
+  const width = Number(String(form.width).replace(',', '.'));
+  const height = Number(String(form.height).replace(',', '.'));
+  const valid = isValidRqLabelSize(width, height);
   const presets = [[100, 70, 'Térmica 100×70'], [100, 150, 'Térmica 100×150 (4×6")'], [80, 50, 'Térmica 80×50'], [148, 105, 'A6 horizontal'], [210, 148, 'A5 horizontal']];
   return <Dialog title="Configurar impresora" subtitle="La impresora se elige en el diálogo de impresión." onClose={onClose} size="sm">
-    <form className="rq-form-stack" onSubmit={event => { event.preventDefault(); onSave(form); }}>
-      <div className="rq-presets">{presets.map(([width, height, label]) => <button type="button" key={label} className={form.width === width && form.height === height ? 'selected' : ''}
-        onClick={() => setForm({ ...form, width, height })}>{label}</button>)}</div>
+    <form className="rq-form-stack" onSubmit={event => { event.preventDefault(); if (valid) onSave({ ...form, width, height }); }}>
+      <div className="rq-presets">{presets.map(([presetWidth, presetHeight, label]) => <button type="button" key={label} className={Number(form.width) === presetWidth && Number(form.height) === presetHeight ? 'selected' : ''}
+        onClick={() => setForm({ ...form, width: String(presetWidth), height: String(presetHeight) })}>{label}</button>)}</div>
       <div className="rq-grid two">
-        <Field label="Ancho (mm)"><input type="number" min="40" max="300" value={form.width} onChange={event => setForm({ ...form, width: Number(event.target.value) })}/></Field>
-        <Field label="Alto (mm)"><input type="number" min="30" max="300" value={form.height} onChange={event => setForm({ ...form, height: Number(event.target.value) })}/></Field>
+        <Field label="Ancho (mm)"><input type="number" inputMode="decimal" step="0.5" min={RQ_LABEL_LIMITS.width[0]} max={RQ_LABEL_LIMITS.width[1]} required value={form.width} onChange={event => setForm({ ...form, width: event.target.value })}/></Field>
+        <Field label="Alto (mm)"><input type="number" inputMode="decimal" step="0.5" min={RQ_LABEL_LIMITS.height[0]} max={RQ_LABEL_LIMITS.height[1]} required value={form.height} onChange={event => setForm({ ...form, height: event.target.value })}/></Field>
       </div>
+      {valid
+        ? <PrintChecklist width={width} height={height}/>
+        : <p className="label-size-error" role="alert">Ingresa un ancho entre {RQ_LABEL_LIMITS.width[0]} y {RQ_LABEL_LIMITS.width[1]} mm y un alto entre {RQ_LABEL_LIMITS.height[0]} y {RQ_LABEL_LIMITS.height[1]} mm.</p>}
       <Field label="Plantilla"><select value={form.template} onChange={event => setForm({ ...form, template: event.target.value })}>
         {Object.entries(LABEL_TEMPLATES).map(([key, template]) => <option key={key} value={key}>{template.name}</option>)}</select></Field>
       <Field label="Impresora / método"><input value={form.printer} onChange={event => setForm({ ...form, printer: event.target.value })}/></Field>
-      <div className="rq-dialog-foot inline"><button type="button" className="secondary" onClick={onClose}>Cancelar</button><button type="submit" className="primary">Guardar</button></div>
+      <div className="rq-dialog-foot inline"><button type="button" className="secondary" onClick={onClose}>Cancelar</button><button type="submit" className="primary" disabled={!valid}>Guardar</button></div>
     </form>
   </Dialog>;
 }

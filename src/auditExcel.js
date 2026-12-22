@@ -46,8 +46,8 @@ export async function createAuditReconciliationWorkbook(audit, lines, warehouse,
   sheet['!autofilter'] = { ref: XLSX.utils.encode_range({
     s: { r: tableHeader, c: 0 }, e: { r: tableHeader + rows.length, c: columns.length - 1 }
   }) };
-  const formats = { 6: '#,##0.####', 7: '#,##0.####', 8: '#,##0.####', 15: '#,##0.00####',
-    16: '#,##0.00####', 17: '#,##0.00####', 18: '#,##0.00####' };
+  const formats = { 6: '#,##0.####', 7: '#,##0.####', 8: '#,##0.####', 15: '#,##0.00',
+    16: '#,##0.00', 17: '#,##0.00', 18: '#,##0.00' };
   for (let row = tableHeader + 1; row <= tableHeader + rows.length; row += 1) {
     for (const [column, format] of Object.entries(formats)) {
       const cell = sheet[XLSX.utils.encode_cell({ r: row, c: Number(column) })];

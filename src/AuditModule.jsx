@@ -43,6 +43,7 @@ export default function AuditModule(props) {
       refreshEvaluations={refreshEvaluations}
       uploadFile={props.uploadFile}
       isAdmin={props.isAdmin}
+      currentUserId={props.currentUserId}
     />
   </section>;
 }

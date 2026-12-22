@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react';
 import { api } from './api';
 
-const headers = ['CODIGO', 'FAMILIA', 'DESCRIPCIÓN', 'U.M', 'CANTIDAD', 'MONEDA', 'COSTO', 'UBICACION', 'LOTE'];
+const headers = ['CODIGO', 'LINEA', 'DESCRIPCIÓN', 'U.M', 'CANTIDAD', 'MONEDA', 'COSTO', 'UBICACION', 'LOTE'];
 const dateTime = new Intl.DateTimeFormat('es-PE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Lima' });
 const decimal = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 6 });
-const money = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+// Montos valorizados (costo y total) siempre con 2 decimales.
+const money = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pageSize = 25;
 
 export function stockDate(value) {
@@ -178,7 +179,7 @@ export default function StockBaseDetail({ detail, products, busy, readOnly = fal
 
     {matches.length ? <>
       <div className="table-wrap catalog-table stock-lines-table"><table>
-        <thead><tr><th scope="col">SKU / Descripción</th><th scope="col">Familia</th><th scope="col">U.M.</th>
+        <thead><tr><th scope="col">SKU / Descripción</th><th scope="col">Línea</th><th scope="col">U.M.</th>
           <th scope="col">Cantidad</th><th scope="col">Ubicación</th><th scope="col">Lote</th>
           <th scope="col">Moneda</th><th scope="col">Costo</th><th scope="col">Total</th>{editable && <th scope="col">Acciones</th>}
         </tr></thead>

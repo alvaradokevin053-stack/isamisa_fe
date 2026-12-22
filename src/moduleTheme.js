@@ -1,13 +1,11 @@
 import { ClipboardCheck, Database, FileChartColumn, LayoutDashboard, PackageCheck, QrCode, Settings, Warehouse } from 'lucide-react';
 
-// Paleta sobria: cuatro tonos ligados a la marca, uno por familia de módulos.
-// `accent` es el color principal, `accent2` un tono más claro del mismo color, `soft` el fondo suave e `ink` el texto sobre ese fondo.
-const families = {
-  analysis: { accent: '#1f4e8c', accent2: '#2c64a8', soft: '#ebf1f8', ink: '#163a68' },   // azul institucional
-  masters: { accent: '#1d6670', accent2: '#287c86', soft: '#e8f2f3', ink: '#124a51' },    // petróleo
-  operation: { accent: '#463f8f', accent2: '#5850a6', soft: '#efeef8', ink: '#2e2966' },  // índigo
-  system: { accent: '#44526a', accent2: '#56657f', soft: '#eef1f5', ink: '#263245' },     // pizarra
-};
+// Un solo color de acción en todo el sistema: el azul institucional. Así el botón principal, la pestaña activa o el
+// chip seleccionado se ven igual en cualquier módulo, y el color queda libre para informar (rojo faltante o anular,
+// verde conforme, ámbar pendiente). Cada módulo se identifica por su ícono y su título.
+// `accent` es el color principal, `accent2` un tono más claro, `soft` el fondo suave e `ink` el texto sobre ese fondo.
+const brand = { accent: '#1f4e8c', accent2: '#2c64a8', soft: '#ebf1f8', ink: '#163a68' };
+const families = { analysis: brand, masters: brand, operation: brand, system: brand };
 
 // Identidad de cada módulo: familia de color, grupo del menú y una frase que explica para qué sirve.
 // El orden de esta lista es el orden del menú: General, Operación, Análisis, Maestros y Sistema.

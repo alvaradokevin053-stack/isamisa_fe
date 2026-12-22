@@ -37,7 +37,7 @@ export const heat = {
   warning: { fill: '#fcdcd8', text: '#17263a' },
   serious: { fill: '#f3a29a', text: '#17263a' },
   critical: { fill: '#c62f32', text: '#ffffff' },
-  none: { fill: '#ffffff', text: '#546478', border: '#c2cbd6' },
+  none: { fill: '#f3f6f9', text: '#546478', border: '#dfe5ec' },
 };
 
 // Ubica un ERI en las bandas de las reglas: meta > alerta > crítico.

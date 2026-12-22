@@ -39,8 +39,7 @@ export function SkuTable({ view, onFilter, activeSku = '', rules }) {
   return <section className="ii-card ii-sku" aria-labelledby={`${id}-title`}>
     <header className="ii-card-head">
       <div>
-        <h3 id={`${id}-title`}>SKU que explican la desviación</h3>
-        <p>Ordenados por el monto de su diferencia en {symbol}, sumando faltantes y excedentes.</p>
+        <h3 id={`${id}-title`}>SKU con mayor impacto</h3>
       </div>
       {rows.length > 0 && <Stat count={count80} total={total}/>}
     </header>
@@ -87,7 +86,6 @@ export function SkuTable({ view, onFilter, activeSku = '', rules }) {
         </table>
       </div>
       <footer className="ii-sku-foot">
-        <p>Reincidencia: auditorías con diferencia sobre auditorías en que se contó el SKU.</p>
         {rows.length > TOP && <button type="button" className="ii-button ii-sku-more" aria-expanded={expanded}
           aria-controls={`${id}-table`} onClick={() => setExpanded(!expanded)}>
           {expanded

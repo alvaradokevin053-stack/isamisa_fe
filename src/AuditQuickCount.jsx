@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Camera, Check, CircleCheck, Images, ScanLine, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Check, CircleCheck, Images, ScanLine, Tag, X } from 'lucide-react';
 import { apiUrl } from './api';
 import { useProductPhotos } from './productPhotos';
 import { QtyStepper, automaticReason, isCountedQuantity } from './auditInputs';
+import { ProgressMeter } from './AuditProgress';
 
 const SWIPE_DISTANCE = 70;
 
@@ -31,7 +32,7 @@ function initialForm(line, draft = {}) {
 }
 
 // Ficha de un producto: los cambios se guardan como borrador al escribir, igual que en la tabla.
-function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reasons, reasonLabel, onAttachEvidence, onViewPhotos, onSaved, onPrevious, hasPrevious, isLast, direction }) {
+function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reasons, reasonLabel, onAttachEvidence, onViewPhotos, onLabel, onSaved, onPrevious, hasPrevious, isLast, direction }) {
   const [form, setForm] = useState(() => initialForm(line, draft));
   const [saving, setSaving] = useState(false);
   const quantityRef = useRef(null);
@@ -162,6 +163,8 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
         <div className="aq-evidence">
           <button type="button" className="secondary" onClick={() => onAttachEvidence(line)}><Camera size={16}/> Adjuntar evidencia</button>
           <button type="button" className="secondary" onClick={() => onViewPhotos(line)}><Images size={16}/> Ver fotos</button>
+          {onLabel && <button type="button" className="secondary aq-label" onClick={() => onLabel(line)}>
+            <Tag size={16}/> {line.labels_printed > 0 ? `Etiquetar otra vez (${line.labels_printed})` : 'Imprimir etiqueta'}</button>}
         </div>
       </div>
     </div>
@@ -177,7 +180,7 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
 
 // Conteo producto por producto: se desliza a los lados para avanzar o retroceder.
 export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onDraftChange, countLine, setError, reasons, reasonLabel,
-  counted, total, onScan, onAttachEvidence, onViewPhotos, onClose }) {
+  counted, total, onScan, onAttachEvidence, onViewPhotos, onLabel, onClose }) {
   const dialog = useRef(null);
   const lastIndex = useRef(0);
   const touch = useRef(null);
@@ -238,7 +241,7 @@ export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onD
       </div>
       <button type="button" className="secondary aq-scan" onClick={onScan}><ScanLine size={17}/><span>Escanear</span></button>
       <button type="button" className="secondary audit-icon-button" aria-label="Cerrar conteo rápido" onClick={onClose}><X size={18}/></button>
-      <div className="aq-progress" aria-hidden="true"><span style={{ width: `${progress}%` }}/></div>
+      <ProgressMeter className="aq-progress" value={progress} flow aria-hidden="true"/>
     </header>
 
     <div className="aq-body" onPointerDown={startSwipe} onPointerUp={endSwipe} onPointerCancel={() => { touch.current = null; }}>
@@ -253,7 +256,7 @@ export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onD
           </div>
         </div>
         : <QuickCountCard key={line.id} line={line} draft={drafts.get(line.id)} onDraftChange={onDraftChange} countLine={countLine}
-          setError={setError} reasons={reasons} reasonLabel={reasonLabel} onAttachEvidence={onAttachEvidence} onViewPhotos={onViewPhotos}
+          setError={setError} reasons={reasons} reasonLabel={reasonLabel} onAttachEvidence={onAttachEvidence} onViewPhotos={onViewPhotos} onLabel={onLabel}
           direction={direction} hasPrevious={index > 0} isLast={nextId == null}
           onPrevious={() => go(-1)} onSaved={() => afterSave(nextId)}/>}
     </div>
