@@ -10,6 +10,7 @@ import { moduleStyle } from './moduleTheme';
 import { ConfirmDialog, PasswordInput, Segmented, SettingsCard, StrengthMeter } from './settingsUi';
 import { describeDevice, formatClock, formatDate, passwordStrength, timeAgo, useNow } from './settingsUtils';
 import UserManagement from './UserManagement';
+import { useActiveTabInView } from './scrollActive';
 
 const roleLabel = role => role === 'ADMIN' ? 'Administrador' : 'Usuario';
 
@@ -293,9 +294,10 @@ export default function SettingsModule({ tab, setTab, currentUser, setCurrentUse
     ['sistema', 'Sistema', Activity, keyHints ? 'Conexión, versión y atajos' : 'Conexión y versión'],
   ];
   const active = tabs.some(([key]) => key === tab) ? tab : 'perfil';
+  const navBar = useActiveTabInView(active);
 
   return <div className="settings-module">
-    <nav className="settings-nav" aria-label="Secciones de configuración">
+    <nav ref={navBar} className="settings-nav" aria-label="Secciones de configuración">
       {tabs.map(([key, label, Icon, hint]) => <button key={key} type="button" className={active === key ? 'selected' : ''}
         aria-current={active === key ? 'page' : undefined} onClick={() => setTab(key)}>
         <span className="settings-nav-icon"><Icon size={17}/></span>

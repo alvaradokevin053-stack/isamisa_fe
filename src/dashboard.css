@@ -1052,3 +1052,31 @@ button.ii-ctl-name svg { flex:none; color:var(--ii-muted); transition:transform 
 .ii-scope .ii-button.ii-primary,
 .ii-scope .ii-export .ii-export-trigger[aria-disabled="true"]:hover { border-color:var(--mod, #1f4e8c); background:var(--mod, #1f4e8c); box-shadow:0 4px 12px rgba(31,78,140,.22); }
 .ii-scope .ii-button.ii-primary:hover:not(:disabled):not([aria-disabled="true"]) { border-color:var(--mod-2, #2c64a8); background:var(--mod-2, #2c64a8); }
+
+/* ---------- Teléfonos: barra de acciones y paneles flotantes ---------- */
+@media (max-width:560px) {
+  .ii-toolbar-actions { position:relative; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; width:100%; }
+  .ii-toolbar-actions > .ii-button, .ii-rules, .ii-export, .ii-rules > .ii-button, .ii-export > .ii-button { width:100%; min-width:0; }
+  .ii-toolbar-actions .ii-button { gap:6px; padding:0 8px; font-size:12.5px; }
+  .ii-toolbar-actions .ii-button svg { flex:none; }
+  /* Los paneles de Reglas y Exportar se abren a todo el ancho de la barra, sin salirse de la pantalla. */
+  .ii-rules, .ii-export { position:static; }
+  .ii-rules-panel, .ii-export-menu { left:0; right:0; width:auto; min-width:0; }
+}
+
+/* ---------- Pantallas táctiles: zonas de toque de al menos 40 px sin mover el diseño ---------- */
+@media (pointer:coarse) {
+  .ii-ctl-sort, .ii-ctl-name, .ii-sku-code { position:relative; }
+  .ii-ctl-sort::after, .ii-ctl-name::after, .ii-sku-code::after { content:''; position:absolute; inset:-12px -6px; }
+  .ii-seg button { height:36px; min-width:38px; justify-content:center; }
+  .ii-chart .ii-chart-actions .ii-seg button { height:36px; padding:0 10px; }
+  .ii-button.ii-icon, .ii-chart-actions .ii-button.ii-icon { width:40px; height:40px; }
+}
+/* Teléfonos muy angostos: la flecha de Exportar se oculta para que el texto quepa. */
+@media (max-width:380px) { .ii-export-trigger svg:last-child { display:none; } }
+
+/* Aviso «Desliza la tabla…»: solo donde las tablas anchas no caben. */
+.ii-scroll-hint { display:none; }
+@media (max-width:1100px) {
+  .ii-scroll-hint { display:flex; align-items:center; gap:6px; margin:0 0 8px; color:var(--ii-muted); font-size:11.5px; font-weight:600; }
+}

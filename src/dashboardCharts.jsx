@@ -283,10 +283,14 @@ export function evolutionChart(view, rules) {
   const min = clamp(floorStep(Math.min(meta - 5, ...values)), 0, 95);
   const last = key => months.findLastIndex(month => month[key] != null);
   const lastEri = last('eri'), lastInitial = last('initial');
+  // Si las dos etiquetas finales caen casi a la misma altura, se separan (ERI arriba, inicial abajo) para que no se monten.
+  const apart = withInitial && lastEri >= 0 && lastEri === lastInitial
+    && Math.abs(months[lastEri].eri - months[lastInitial].initial) < (100 - min) * 0.12;
+  const nudge = key => (apart ? [0, key === 'eri' ? -8 : 8] : undefined);
   const point = (key, index, text, position) => {
     const month = months[index];
     const label = index === (key === 'eri' ? lastEri : lastInitial)
-      ? { show: true, position, formatter: `${text} ${percentage(month[key])}`, color: palette.ink, fontFamily: font, fontSize: 11, fontWeight: 600 }
+      ? { show: true, position, offset: nudge(key), formatter: `${text} ${percentage(month[key])}`, color: palette.ink, fontFamily: font, fontSize: 11, fontWeight: 600 }
       : undefined;
     return { value: month[key], filter: month.filter, label };
   };

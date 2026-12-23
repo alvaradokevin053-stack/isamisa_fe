@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { integer, money, percentage } from './dashboardData';
 import { palette } from './dashboardTheme';
-import { Swatch } from './dashboardUi';
+import { ScrollHint, Swatch } from './dashboardUi';
 
 // SKU que explican la desviación valorizada de la última auditoría de cada ubicación.
 const TOP = 10;
@@ -44,6 +44,7 @@ export function SkuTable({ view, onFilter, activeSku = '', rules }) {
       {rows.length > 0 && <Stat count={count80} total={total}/>}
     </header>
     {!rows.length ? <p className="ii-empty">No hay diferencias valorizadas en {symbol} para esta selección.</p> : <>
+      <ScrollHint/>
       <div className="ii-table-scroll ii-sku-scroll" id={`${id}-table`} data-expanded={expanded} tabIndex={0} role="region"
         aria-label="SKU con diferencia valorizada">
         <table className="ii-table ii-sku-table">

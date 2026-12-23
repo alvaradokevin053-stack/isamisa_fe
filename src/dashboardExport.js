@@ -12,7 +12,7 @@ async function loadLogo() {
   });
 }
 
-function downloadBlob(blob, name) {
+export function downloadBlob(blob, name) {
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = href;

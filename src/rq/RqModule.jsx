@@ -4,6 +4,7 @@ import {
   QrCode, ScanLine, Settings2, Truck, X,
 } from 'lucide-react';
 import { rq } from './rqModel';
+import { useActiveTabInView } from '../scrollActive';
 import { Dialog, usePolling, Waiting } from './RqUi';
 import RqQueue from './RqQueue';
 import RqRegister from './RqRegister';
@@ -79,6 +80,8 @@ export default function RqModule({ setError }) {
     };
   }, [open]);
   const highAlerts = alerts.filter(alert => alert.severity === 'ALTA').length;
+  // Antes del retorno de carga: los hooks se llaman siempre en el mismo orden. La barra existe recién con «meta».
+  const tabBar = useActiveTabInView(meta ? tab : null);
 
   if (!meta) return <section className="panel rq-module"><Waiting text="Cargando RQ…"/></section>;
   const reloadMeta = () => rq('/api/rq/meta').then(setMeta).catch(fail);
@@ -97,7 +100,7 @@ export default function RqModule({ setError }) {
         <button type="button" className="primary" onClick={() => setTab('registro')}><Plus size={16}/> Registrar RQ</button>
       </div>
     </header>
-    <nav className="rq-tabs" role="tablist" aria-label="Submódulos de RQ">
+    <nav ref={tabBar} className="rq-tabs" role="tablist" aria-label="Submódulos de RQ">
       {RQ_TABS.map(([key, label, Icon, description]) => <button key={key} type="button" role="tab" aria-selected={tab === key}
         className={tab === key ? 'active' : ''} onClick={() => setTab(key)} title={description}>
         <Icon size={16} aria-hidden="true"/><span>{label}</span>{counts[key] > 0 && <em>{counts[key]}</em>}

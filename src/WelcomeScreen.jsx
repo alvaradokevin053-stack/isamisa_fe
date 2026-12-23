@@ -30,8 +30,8 @@ const firstName = user => String(user.display_name || user.username || '').trim(
 const plain = value => String(value || '').trim().toLocaleLowerCase('es-PE');
 const pct = value => `${Number(value || 0).toLocaleString('es-PE', { maximumFractionDigits: 1 })} %`;
 const integer = value => Math.round(Number(value) || 0).toLocaleString('es-PE');
-// Montos por moneda en una línea: «S/ 1,250.00 · US$ 80.00».
-const perCurrency = (rows, field) => rows.map(row => money(row[field], row.currency)).join(' · ');
+// Un monto por moneda, cada uno en su propia línea para que ninguno quede cortado en pantallas angostas.
+const perCurrency = (rows, field) => rows.map(row => <span key={row.currency}>{money(row[field], row.currency)}</span>);
 const DAY = 86400000;
 const month = period => monthLabel(period).toLocaleLowerCase('es-PE');
 
@@ -106,7 +106,8 @@ export default function WelcomeScreen({ user, hasAccess, modules, onEnter, onOpe
   const target = modules[0];
   const hints = showsKeyHints(user);
   const [leaving, setLeaving] = useState(false);
-  useEffect(() => { primary.current?.focus(); }, []);
+  // Foco en «Ir a…» sin desplazar: en móviles la bienvenida debe abrir desde el saludo, no desde el pie.
+  useEffect(() => { primary.current?.focus({ preventScroll: true }); }, []);
   // Sale con un desvanecido breve; sin animaciones, de inmediato.
   function leave(run) {
     if (leaving) return;
@@ -173,7 +174,7 @@ export default function WelcomeScreen({ user, hasAccess, modules, onEnter, onOpe
               <div><span>Avance</span><strong>{view.progress == null ? '—' : <AnimatedNumber value={view.progress} format={pct}/>}</strong><small>Líneas contadas</small></div>
               <div><span>Por contar</span><strong><AnimatedNumber value={view.pending} format={integer}/></strong><small>En tomas abiertas</small></div>
               <div data-tone={view.valuations.some(row => row.shortage_value > 0) ? 'critical' : undefined}>
-                <span>Faltantes</span><strong className="welcome-money">{view.valuations.length ? perCurrency(view.valuations, 'shortage_value') : '—'}</strong><small>Valorizados</small></div>
+                <span>Faltantes</span><strong className={`welcome-money${view.valuations.length > 1 ? ' is-multi' : ''}`}>{view.valuations.length ? perCurrency(view.valuations, 'shortage_value') : '—'}</strong><small>Valorizados</small></div>
             </div>
           </section>}
 

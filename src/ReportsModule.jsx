@@ -4,6 +4,9 @@ import { api } from './api';
 import { DataTable, Field, PanelTitle } from './panelUi';
 import { ExportMenu } from './dashboardFilters';
 import { amount, buildReport, currenciesOf, exportExcel, perCurrency, units } from './reportModel';
+
+// Un monto por moneda en su propia línea: el símbolo nunca queda separado de su cifra.
+const moneyLines = (rows, field) => rows.map(row => <span key={row.currency}>{perCurrency([row], field)}</span>);
 import { copySummaryImage, downloadReportPdf, shareReport } from './reportExport';
 import './dashboard.css';
 
@@ -65,8 +68,8 @@ export default function ReportsModule({ warehouses, setError }) {
     <div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e => setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16} className={busy ? 'spin' : ''}/>{busy ? 'Consultando…' : 'Actualizar reporte'}</button></div>
     {data && <><div className="valuation-kpis report-kpis">
       <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Líneas contadas</span><strong>{Number(data.counted_lines || 0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
-      <div className="value-card" data-tone="bad"><i className="kpi-icon"><TrendingDown size={18}/></i><span>Faltantes valorizados</span><strong>{perCurrency(valuations, 'shortage_value')}</strong><small>Total del filtro · {biggest(data.top_shortages)}</small></div>
-      <div className="value-card" data-tone="good"><i className="kpi-icon"><TrendingUp size={18}/></i><span>Sobrantes valorizados</span><strong>{perCurrency(valuations, 'surplus_value')}</strong><small>Total del filtro · {biggest(data.top_surpluses)}</small></div>
+      <div className="value-card" data-tone="bad"><i className="kpi-icon"><TrendingDown size={18}/></i><span>Faltantes valorizados</span><strong className="report-money">{moneyLines(valuations, 'shortage_value')}</strong><small>Total del filtro · {biggest(data.top_shortages)}</small></div>
+      <div className="value-card" data-tone="good"><i className="kpi-icon"><TrendingUp size={18}/></i><span>Sobrantes valorizados</span><strong className="report-money">{moneyLines(valuations, 'surplus_value')}</strong><small>Total del filtro · {biggest(data.top_surpluses)}</small></div>
     </div>
     <div className="report-columns">
       <div className="report-block" data-tone="bad"><h3><TrendingDown size={16}/> Faltantes valorizados</h3><DataTable headers={['Código', 'Descripción', 'Familia', 'Unidades', 'Valor']} rows={rows(data.top_shortages || [])}/></div>

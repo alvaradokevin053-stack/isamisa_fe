@@ -73,6 +73,10 @@ export function messageTone(text) {
   if (!value) return null;
   if (/^(aún no|especifica|ingresa|selecciona|guarda o cancela|la confirmación)/i.test(value)) return 'warning';
   if (/no se pudo|error|fall[óo]|inválid|denegad|no autorizado/i.test(value)) return 'error';
+  // Cambio de línea de un SKU y etiquetas en cola o enviadas a impresión durante la toma.
+  if (/(pasó a la línea|salió de esta toma|en la cola \(|enviad[oa]s? a impresión)/i.test(value)) return 'success';
+  // Planes por líneas: agregar, iniciar, reasignar, posponer o recontar una línea y cambiar el límite en paralelo.
+  if (/(se agregó al plan|iniciad[oa]:|reasignad[oa] a|pasó al final del orden|se recontará|^líneas en paralelo:)/i.test(value)) return 'success';
   if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|anulad[oa]|(des)?activad[oa])/i.test(value)) return 'success';
   return 'error';
 }

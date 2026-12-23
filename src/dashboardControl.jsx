@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
 import { closed, compactMoney, currencyValue, integer, money, percentage, pp, share, signedMoney } from './dashboardData';
 import { eriTone } from './dashboardTheme';
-import { Delta, ToneIcon } from './dashboardUi';
+import { Delta, ScrollHint, ToneIcon } from './dashboardUi';
 import { EriBar } from './dashboardOverview';
 
 // Tabla de control por almacén: del total general a cada almacén y, dentro de un almacén, a cada ubicación.
@@ -72,7 +72,7 @@ export function controlRows(data, view, rules) {
     const key = `${warehouseId}:${place.id || ''}`;
     const compared = previousOf.get(key);
     const known = !filters.subwarehouse_id || sameId(filters.subwarehouse_id, place.id);
-    return { ...entityRow({ key, name: place.name, currency, rules, detail: row ? row.number : 'Sin auditoría en el periodo',
+    return { ...entityRow({ key, name: place.name, currency, rules, detail: row ? (row.plan ? `${row.plan.number} · ${row.plan.lines_closed} de ${row.plan.lines_total} líneas` : row.number) : 'Sin auditoría en el periodo',
       metrics: row?.metrics, previous: compared?.previous ?? row?.previous?.eri, delta: compared?.delta, locations: own,
       stock: stockOf(data.stock?.locations, entry => sameId(entry.warehouse_id, warehouseId) && subOf(entry) === Number(place.id)),
       filter: { warehouse_id: String(warehouseId), subwarehouse_id: String(place.id) } }), known };
@@ -245,6 +245,7 @@ export function ControlTable({ control, view, rules, onFilter }) {
         {summary.map(item => <li key={item.key}><ToneIcon tone={item.tone} size={14}/>{item.text}</li>)}
       </ul>}
     </header>
+    <ScrollHint/>
     <div className="ii-table-scroll ii-ctl-scroll">
       <table className="ii-table ii-ctl-table">
         <colgroup><col className="ii-ctl-c-name"/><col className="ii-ctl-c-eri"/><col className="ii-ctl-c-delta"/><col className="ii-ctl-c-progress"/>

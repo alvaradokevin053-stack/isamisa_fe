@@ -557,6 +557,14 @@ tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--mod); }
   .value-card strong { font-size: 23px; }
   .logout-button { display: none; }
 }
+/* Teléfonos angostos: el título se queda en una línea y no se monta sobre los botones. */
+@media (max-width: 420px) {
+  .module-badge { display: none; }
+  .topbar-heading { flex: 1; gap: 8px; }
+  .topbar-titles { flex: 1; }
+  .topbar h1 { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+  .top-actions { gap: 4px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
@@ -595,4 +603,7 @@ tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--mod); }
 /* Reportes: título con el menú Exportar a la derecha */
 .report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .report-head .panel-title { margin-bottom: 0; }
+.report-head { margin-bottom: 16px; }
+.report-money { display: flex; flex-direction: column; gap: 2px; }
+.report-money span { white-space: nowrap; }
 .report-notice { margin: 12px 0 4px; }

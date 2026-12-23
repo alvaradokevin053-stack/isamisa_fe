@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, ArrowRight, Ban, CalendarDays, Camera, Check, ChevronDown, ChevronLeft, ChevronRight,
+  AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Ban, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, ClipboardCheck, ClipboardList, Clock, Download, FileSpreadsheet, FileText, Gauge, History,
-  Images, Layers, ListChecks, Lock, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
+  Layers, ListChecks, Lock, MapPin, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
   ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X, Zap
 } from 'lucide-react';
-import { api, apiUpload, apiUrl } from './api';
+import { api } from './api';
 import AuditEvaluationCriteria, { initialScores, labelCriterionKey, scoreLabels } from './AuditEvaluationCriteria';
 import AuditHistory from './AuditHistory';
 import { createAuditPdf, isAnnulledAudit, isClosedAudit, reconciliationReasonLabel } from './auditReport';
@@ -13,15 +13,13 @@ import AuditCancelDialog from './AuditCancelDialog';
 import { downloadAuditReconciliation } from './auditExcel';
 import InventoryScanner from './InventoryScanner';
 import AuditProductForm from './AuditProductForm';
-import AuditEvidenceForm from './AuditEvidenceForm';
-import ProductPhotoGallery from './ProductPhotoGallery';
-import ProductPhotoPreview from './ProductPhotoPreview';
-import { notifyProductPhotos, useProductPhotos } from './productPhotos';
+import AuditFamilyChange from './AuditFamilyChange';
 import { matchInventoryLabel } from './inventoryLabels';
 import AuditAddProduct from './AuditAddProduct';
 import AuditQuickCount from './AuditQuickCount';
 import AuditPlans from './AuditPlans';
-import { AuditLabelDialog, AuditLabelPrintDialog, AuditLabelPrintJob, AuditLabelTray, LABEL_REASONS, labelReasonText } from './AuditLabels';
+import { PlanLineBanner } from './PlanLineProgress';
+import { AuditLabelDialog, AuditLabelPrintDialog, AuditLabelPrintJob, AuditLabelTray, LABEL_REASONS, MAX_LOCATION, labelLocationFor, labelReasonText } from './AuditLabels';
 import { isCountedQuantity } from './auditInputs';
 import { AnimatedNumber, ProgressMeter } from './AuditProgress';
 
@@ -111,7 +109,7 @@ function countSummary(lines, drafts) {
 export default function AuditOperations({
   tab, setTab, audits, warehouses, auditSubwarehouses, products, refresh, setError,
   selectedAudit, auditLines, auditSummary, openAudit, countLine, auditForm, setAuditForm,
-  evaluations, refreshEvaluations, uploadFile, isAdmin = false, currentUserId = null
+  evaluations, refreshEvaluations, uploadFile, isAdmin = false, canSupervise = false, currentUserId = null
 }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -122,13 +120,10 @@ export default function AuditOperations({
   const [openingAuditId, setOpeningAuditId] = useState(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
-  const [evidenceLine, setEvidenceLine] = useState(null);
-  const [evidenceNotice, setEvidenceNotice] = useState('');
-  const [gallery, setGallery] = useState(null);
   const [selectedLine, setSelectedLine] = useState(null);
   const [scanTarget, setScanTarget] = useState(null);
-  const { photos: referencePhotos } = useProductPhotos(scanTarget?.productId);
-  const referencePhoto = referencePhotos?.[0];
+  // Producto cuyo cambio de línea se está confirmando.
+  const [familyLine, setFamilyLine] = useState(null);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [addProduct, setAddProduct] = useState(null);
   const [registerCode, setRegisterCode] = useState('');
@@ -164,6 +159,12 @@ export default function AuditOperations({
       };
       return new Map(current).set(line.id, { ...previous, ...patch });
     });
+    // La ubicación queda vinculada a la etiqueta: si el producto ya está en la cola, su etiqueta se actualiza al escribir.
+    if ('location_code' in patch) {
+      setLabelQueue(current => current.some(item => item.key === line.id)
+        ? current.map(item => item.key === line.id ? { ...item, location: labelLocationFor(line, patch, fallbackLocationCode()) } : item)
+        : current);
+    }
   }
   const productById = useMemo(() => new Map(products.map(product => [product.id, product])), [products]);
   const focusCountLine = useCallback((line, lines) => {
@@ -239,9 +240,7 @@ export default function AuditOperations({
     setQuickLineId(null);
     setLineFilter('TODOS');
     setReconFilter('TODAS');
-    setEvidenceLine(null);
-    setEvidenceNotice('');
-    setGallery(null);
+    setFamilyLine(null);
     setEditingReconciliationLine(null);
     setLabelLine(null);
     setLabelQueue([]);
@@ -476,28 +475,34 @@ export default function AuditOperations({
     }
   }
 
-  async function uploadLineEvidence(line, file, catalogPhoto, note) {
-    const body = new FormData();
-    if (file) body.append('file', file);
-    if (catalogPhoto) body.append('catalog_photo', catalogPhoto, 'catalogo.jpg');
-    body.append('observation', note);
-    const params = new URLSearchParams({
-      warehouse_id:String(selectedAudit.warehouse_id),
-      audit_id:String(selectedAudit.id),
-      audit_line_id:String(line.id)
-    });
-    await apiUpload(`/api/audit-evidence?${params}`, body);
-    if (catalogPhoto) notifyProductPhotos(line.product_id);
-    setEvidenceLine(null);
-    setEvidenceNotice(`${file && catalogPhoto ? 'Evidencia y foto de catálogo guardadas' : catalogPhoto ? 'Foto de catálogo guardada' : 'Evidencia guardada'} para ${line.snapshot_code}.`);
-    setHistoryVersion(version => version + 1);
-  }
-
-  // La etiqueta lleva el código de la ubicación de la toma, igual que en Etiquetas QR.
-  function labelLocation() {
+  // La etiqueta lleva la ubicación escrita para el producto; sin ella, el código del almacén de la toma.
+  function fallbackLocationCode() {
+    if (!selectedAudit) return '';
     const warehouse = warehouses.find(item => item.id === selectedAudit.warehouse_id);
     const subwarehouse = auditSubwarehouses.find(item => item.id === selectedAudit.subwarehouse_id);
-    return { code: subwarehouse?.code || warehouse?.code || '' };
+    return subwarehouse?.code || warehouse?.code || '';
+  }
+
+  // Tras el cambio de línea el SKU puede haber salido de esta toma: se quitan su borrador y su etiqueta en cola.
+  async function familyChanged(result) {
+    const line = familyLine;
+    setFamilyLine(null);
+    if (result.effect !== 'RECLASIFICAR') {
+      setCountDrafts(current => { const next = new Map(current); next.delete(line.id); return next; });
+      setLabelQueue(current => current.filter(item => item.key !== line.id));
+      setScanTarget(current => current?.id === line.id ? null : current);
+      setSelectedLine(current => current === line.id ? null : current);
+    }
+    if (result.audit_annulled) {
+      // La toma se quedó sin SKU y se anuló: se recarga con su nuevo estado.
+      await refresh();
+      const updated = (await api('/api/audits').catch(() => [])).find(item => item.id === selectedAudit.id);
+      await openAudit(updated || selectedAudit);
+    } else {
+      await openAudit(selectedAudit);
+    }
+    setHistoryVersion(version => version + 1);
+    setError(result.message);
   }
 
   function queueLabel(item) {
@@ -512,7 +517,8 @@ export default function AuditOperations({
   function printLabels(items) {
     if (printItems || !items.length) return;
     setLabelLine(null);
-    setPrintForm(items);
+    // Se imprime con la ubicación vigente de cada producto, aunque haya cambiado después de ponerlo en la cola.
+    setPrintForm(items.map(item => ({ ...item, location: labelLocationFor(item.line, countDrafts.get(item.key), fallbackLocationCode()) })));
   }
 
   function sendToPrinter(settings) {
@@ -527,7 +533,10 @@ export default function AuditOperations({
     try {
       await api(`/api/audits/${selectedAudit.id}/labels`, {
         method: 'POST',
-        body: JSON.stringify({ items: items.map(item => ({ line_id: item.line.id, copies: item.quantity, reason: item.reason })) })
+        body: JSON.stringify({ items: items.map(item => ({
+          line_id: item.line.id, copies: item.quantity, reason: item.reason,
+          ...(item.location.fromLine ? { location_code: item.location.code.slice(0, MAX_LOCATION) } : {})
+        })) })
       });
       const printed = new Set(items.map(item => item.key));
       setLabelQueue(current => current.filter(item => !printed.has(item.key)));
@@ -616,7 +625,7 @@ export default function AuditOperations({
       await refresh();
       await openAudit({...selectedAudit,status:'CERRADO'});
       setError(selectedAudit.plan_id
-        ? 'Línea cerrada. Vuelve al plan para iniciar la siguiente línea.'
+        ? 'Línea cerrada. Continúa el plan desde el avance de líneas.'
         : `Auditoría cerrada. Valorizado registrado en ${result.valuation.by_currency.length} moneda(s).`);
     } catch (error) {
       setError(error.message);
@@ -669,7 +678,7 @@ export default function AuditOperations({
 
   if (tab === 'planes' || tab === 'plan') return <AuditPlans tab={tab} setTab={setTab} planId={planId} setPlanId={setPlanId}
     draft={planDraft} clearDraft={() => setPlanDraft(null)} warehouses={warehouses} subwarehouses={auditSubwarehouses}
-    audits={audits} refresh={refresh} openAudit={openAudit} setError={setError} isAdmin={isAdmin} currentUserId={currentUserId}/>;
+    audits={audits} refresh={refresh} openAudit={openAudit} setError={setError} isAdmin={isAdmin} canSupervise={canSupervise} currentUserId={currentUserId}/>;
 
   if (tab === 'inventariado') return <AuditHistory audits={audits} warehouses={warehouses}
     subwarehouses={auditSubwarehouses} onBack={() => setTab('inicio')}/>;
@@ -761,6 +770,10 @@ export default function AuditOperations({
   const openLabel = labelsEnabled ? line => setLabelLine({ line }) : undefined;
   const queuedByLine = new Map(labelQueue.map(item => [item.key, item.quantity]));
   const labelTarget = labelLine && (auditLines.find(line => line.id === labelLine.line.id) || labelLine.line);
+  const fallbackLocation = fallbackLocationCode();
+  // Cambiar de línea: mismo permiso que contar (toma en conteo y gestor de la toma o administrador).
+  const openFamilyChange = labelsEnabled ? line => setFamilyLine(line) : undefined;
+  const familyTarget = familyLine && auditLines.find(line => line.id === familyLine.id);
   const labeledLines = auditLines.filter(line => Number(line.labels_printed || 0) > 0);
   // Lo etiquetado en el conteo sustenta la calificación del criterio de identificación con etiquetas.
   const labelEvidence = labelCriterionKey && auditLines.length ? {
@@ -792,6 +805,9 @@ export default function AuditOperations({
           title={isClosed?'Solo administradores: anula una toma cerrada':'Anula esta toma si se creó por error'}><Ban size={16}/> Anular toma</button>}
       </div>
     </div>
+    {selectedAudit.plan_id&&!isAnnulled&&<PlanLineBanner audit={selectedAudit} canSupervise={canSupervise} setError={setError}
+      onOpenPlan={id=>{setPlanId(id);setTab('plan')}}
+      onStarted={async audit=>{await refresh();if(audit.assigned_user_id===currentUserId&&await openAudit(audit))setTab('flujo');}}/>}
     {foreignLine&&!isClosed&&!isAnnulled&&<p className="plan-alert warning audit-gestor-banner" role="status"><Lock size={16}/>Esta toma está asignada a {selectedAudit.responsible}. Puedes consultarla, pero solo su gestor o un administrador puede registrar conteos o cambiarla.</p>}
     {isAnnulled&&<div className="audit-annulled-banner" role="status">
       <span className="audit-annulled-icon"><Ban size={20}/></span>
@@ -835,10 +851,7 @@ export default function AuditOperations({
       <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span className="audit-count-chip">{filteredLines.length} productos</span></div>
       <FilterChips label="Filtrar productos por estado de conteo" filters={countFilters} value={lineFilter} counts={lineFilterCounts}
         onChange={value=>{setLineFilter(value);setLinePage(1);setScanTarget(null)}}/>
-      {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong></div>
-        {referencePhoto && <button type="button" className="catalog-reference" onClick={() => setGallery({ ...scanTarget, id: scanTarget.productId })} aria-label={`Ver fotos de ${scanTarget.code}`}><img src={apiUrl(referencePhoto.url)} alt={`Foto principal de ${scanTarget.code}`}/></button>}
-      </div>}
-      {evidenceNotice && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><Check size={17}/></span><strong>{evidenceNotice}</strong></div>}
+      {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong></div></div>}
       <div className="audit-count-legend" aria-hidden="true"><span className="exact">Conforme</span><span className="shortage">Faltante</span><span className="surplus">Excedente</span><span className="pending">Pendiente</span></div>
       {labelsEnabled && <AuditLabelTray items={labelQueue} busy={Boolean(printItems)} onPrint={printLabels} onClear={() => setLabelQueue([])}
         onRemove={key => setLabelQueue(current => current.filter(item => item.key !== key))}
@@ -847,19 +860,18 @@ export default function AuditOperations({
         ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b></div></div>
         : <>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
-      <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Ubicación</th><th>Lote</th><th>Notas</th><th>Evidencia</th><th><span className="sr-only">Guardar</span></th></tr></thead><tbody>{visibleLines.map(line=>
+      <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Ubicación</th><th>Lote</th><th>Notas</th><th>Acciones</th><th><span className="sr-only">Guardar</span></th></tr></thead><tbody>{visibleLines.map(line=>
         <AuditCountRow key={line.id} line={line} disabled={selectedAudit.status!=='EN_PROCESO'} selected={selectedLine===line.id}
-          draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine} onAttachEvidence={setEvidenceLine}
-          onLabel={openLabel} queuedLabels={queuedByLine.get(line.id) || 0}
-          onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}/>
+          draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine}
+          onLabel={openLabel} queuedLabels={queuedByLine.get(line.id) || 0} fallbackLocation={fallbackLocation} onChangeFamily={openFamilyChange}/>
       )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b></div></td></tr>}</tbody></table></div>
       <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage} hideWhenSingle/>
       </>}
       {quickLineId!=null && selectedAudit.status === 'EN_PROCESO' &&
         <AuditQuickCount lines={filteredLines} lineId={quickLineId} onNavigate={setQuickLineId} drafts={countDrafts} onDraftChange={updateCountDraft}
           countLine={countLine} setError={setError} reasons={reasons} reasonLabel={reconciliationReasonLabel}
-          counted={liveCount.counted} total={auditLines.length} onScan={() => setCameraOpen(true)} onAttachEvidence={setEvidenceLine} onLabel={openLabel}
-          onViewPhotos={item => setGallery({ id: item.product_id, code: item.snapshot_code, description: item.snapshot_description })}
+          counted={liveCount.counted} total={auditLines.length} onScan={() => setCameraOpen(true)} onLabel={openLabel}
+          fallbackLocation={fallbackLocation} onChangeFamily={openFamilyChange}
           onClose={() => { setQuickLineId(null); setScanTarget(null); }}/>}
       {addProduct && selectedAudit.status === 'EN_PROCESO' &&
         <AuditAddProduct products={products} lines={auditLines} initialTerm={addProduct.term} scanned={addProduct.scanned}
@@ -869,11 +881,11 @@ export default function AuditOperations({
         <AuditProductForm initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
       {cameraOpen && selectedAudit.status === 'EN_PROCESO' &&
         <InventoryScanner onScan={selectScannedProduct} onClose={() => setCameraOpen(false)}/>}
-      {evidenceLine && selectedAudit.status === 'EN_PROCESO' &&
-        <AuditEvidenceForm line={evidenceLine} onUpload={uploadLineEvidence} onClose={() => setEvidenceLine(null)}/>}
-      {gallery && <ProductPhotoGallery product={gallery} onClose={() => setGallery(null)}/>}
+      {familyTarget && labelsEnabled && <AuditFamilyChange key={familyTarget.id} line={familyTarget} lastSku={auditLines.length === 1}
+        onClose={() => setFamilyLine(null)} onChanged={familyChanged}/>}
       {labelTarget && labelsEnabled && <AuditLabelDialog key={labelTarget.id} line={labelTarget} draft={countDrafts.get(labelTarget.id)}
-        location={labelLocation()} isNew={Boolean(labelLine.isNew)} queued={labelQueue.find(item => item.key === labelTarget.id)}
+        fallbackLocation={fallbackLocation} isNew={Boolean(labelLine.isNew)} queued={labelQueue.find(item => item.key === labelTarget.id)}
+        onLocationChange={value => updateCountDraft(labelTarget, { location_code: value })}
         onClose={() => setLabelLine(null)} onQueue={queueLabel} onPrint={printLabels}/>}
       {printForm && labelsEnabled && <AuditLabelPrintDialog items={printForm} onClose={() => setPrintForm(null)} onPrint={sendToPrinter}/>}
       {printItems && <AuditLabelPrintJob items={printItems.items} settings={printItems.settings} onPrinted={labelsPrinted}
@@ -1024,10 +1036,12 @@ function AuditReconciliationRow({line, onSave, onEditingChange, editingDisabled}
   </tr>;
 }
 
-function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError, countLine, onAttachEvidence, onViewPhotos, onLabel, queuedLabels = 0}) {
+function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError, countLine, onLabel, onChangeFamily, fallbackLocation = '', queuedLabels = 0}) {
   const savedDraft = draft || {};
   const initialQty = savedDraft.physical_qty ?? line.physical_qty ?? '';
-  const [locationCode, setLocationCode] = useState(savedDraft.location_code ?? line.location_code ?? '');
+  // La ubicación se lee del borrador compartido: así la cambian la fila y el diálogo de etiqueta por igual.
+  const locationCode = savedDraft.location_code ?? line.location_code ?? '';
+  const labelLocation = labelLocationFor(line, draft, fallbackLocation);
   const [lot, setLot] = useState(savedDraft.lot ?? line.lot ?? '');
   const savedReason = savedDraft.reason ?? line.reason ?? '';
   const isOtherReason = savedReason.startsWith('OTROS:');
@@ -1103,20 +1117,27 @@ function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError
     variance === 'Excedente' ? 'surplus' : variance === 'Conforme' ? 'exact' : 'pending';
 
   return <tr className={`audit-line-${varianceClass}${selected?' audit-row-selected':''}${countConfirmed?' is-confirmed':''}`}>
-    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><ProductPhotoPreview productId={line.product_id} code={line.snapshot_code} name={line.snapshot_description}><small>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small>{Number(line.system_qty)===0&&<em className="audit-zero-badge">Sin stock en sistema</em>}{line.labels_printed>0&&<em className="audit-label-badge" title={`Motivo: ${labelReasonText(line.label_reason)||'—'}`}><Tag size={11}/> Etiquetado ×{line.labels_printed}</em>}</ProductPhotoPreview></div></td>
+    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><div className="audit-product-text"><b>{line.snapshot_code}</b><small>{line.snapshot_description}</small><small className="audit-product-family"><Layers size={11}/>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small>{Number(line.system_qty)===0&&<em className="audit-zero-badge">Sin stock en sistema</em>}{line.labels_printed>0&&<em className="audit-label-badge" title={`Motivo: ${labelReasonText(line.label_reason)||'—'}`}><Tag size={11}/> Etiquetado ×{line.labels_printed}</em>}</div></div></td>
     <td data-label="Sistema" className="audit-num audit-system-qty">{line.system_qty}</td>
     <td data-label="Físico" className="audit-physical-col"><input id={`physical-${line.id}`} className="audit-physical-input" aria-label={`Conteo físico de ${line.snapshot_code}`} type="number" inputMode="decimal" min="0" step="any" placeholder="—" value={physicalQty} onChange={changePhysicalQty} onKeyDown={jumpToNextPhysical} disabled={disabled||countConfirmed}/></td>
     <td data-label="Diferencia">{difference==null?<span className="audit-variance pending">Pendiente</span>:<b className={`stock-difference ${difference<0?'negative':difference>0?'positive':'exact'}`}>{difference>0?'+':''}{difference}</b>}</td>
     <td data-label="Condición"><span className={`audit-variance ${varianceClass}`}>{variance}</span></td>
     <td data-label="Estado físico"><select aria-label={`Estado físico de ${line.snapshot_code}`} value={condition} onChange={event=>{setCondition(event.target.value);updateDraft({condition:event.target.value})}} disabled={disabled||countConfirmed}><option value="NORMAL">Normal</option><option value="FALLADO">Fallado</option></select></td>
     <td data-label="Motivo"><select aria-label={`Motivo de ${line.snapshot_code}`} value={reason} onChange={event=>{setReason(event.target.value);updateDraft({reason:event.target.value})}} disabled={disabled||countConfirmed}><option value="">Sin diferencia</option>{reasons.map(option=><option key={option} value={option}>{reconciliationReasonLabel(option)}</option>)}</select>{reason==='OTROS'&&<input className="audit-other-reason" aria-label={`Motivo específico de ${line.snapshot_code}`} value={otherReason} onChange={event=>{setOtherReason(event.target.value);updateDraft({other_reason:event.target.value})}} placeholder="Especifica el motivo" disabled={disabled||countConfirmed}/>}</td>
-    <td data-label="Ubicación"><input aria-label={`Ubicación de ${line.snapshot_code}`} value={locationCode} maxLength="80" onChange={event=>{setLocationCode(event.target.value);updateDraft({location_code:event.target.value})}} placeholder="Ubicación" disabled={disabled||countConfirmed}/></td>
+    <td data-label="Ubicación"><input aria-label={`Ubicación de ${line.snapshot_code}`} value={locationCode} maxLength={MAX_LOCATION}
+      onChange={event=>updateDraft({location_code:event.target.value})}
+      onKeyDown={event=>{ if (event.key==='Enter' && onLabel) { event.preventDefault(); onLabel(line); } }}
+      title={onLabel?'Enter: imprimir la etiqueta con esta ubicación':undefined} placeholder="Ubicación" disabled={disabled}/></td>
     <td data-label="Lote"><input aria-label={`Lote de ${line.snapshot_code}`} value={lot} maxLength="80" onChange={event=>{setLot(event.target.value);updateDraft({lot:event.target.value})}} placeholder="Lote" disabled={disabled||countConfirmed}/></td>
     <td data-label="Notas" className="audit-notes-cell"><input aria-label={`Notas de ${line.snapshot_code}`} value={notes} onChange={event=>{setNotes(event.target.value);updateDraft({notes:event.target.value})}} placeholder="Observación" disabled={disabled||countConfirmed}/></td>
-    <td data-label="Evidencia" className="audit-evidence-cell"><div className="row-actions"><button type="button" className="secondary compact-btn" disabled={disabled} onClick={() => onAttachEvidence(line)}><Camera size={15}/> Adjuntar</button>
-      <button type="button" className="secondary compact-btn" onClick={() => onViewPhotos(line)}><Images size={15}/> Ver fotos</button>
-      {onLabel&&<button type="button" className={`secondary compact-btn audit-label-button${queuedLabels?' queued':''}`} onClick={() => onLabel(line)}
-        title={queuedLabels?`${queuedLabels} en la cola de impresión`:'Imprimir etiqueta para este producto'}><Tag size={15}/> {queuedLabels?`En cola (${queuedLabels})`:'Etiqueta'}</button>}</div></td>
+    <td data-label="Acciones" className="audit-actions-cell"><div className="row-actions">
+      {onLabel&&<button type="button" className={`secondary compact-btn audit-label-button${queuedLabels?' queued':''}${labelLocation.fromLine?' has-location':''}`} onClick={() => onLabel(line)}
+        title={`${queuedLabels?`${queuedLabels} en la cola de impresión · `:''}Imprime con ${labelLocation.fromLine?`la ubicación ${labelLocation.code}`:`el código del almacén${labelLocation.code?` (${labelLocation.code})`:''}`}`}>
+        <Tag size={15}/><span className="audit-label-button-text">{queuedLabels?`En cola (${queuedLabels})`:'Etiqueta'}
+          <small>{labelLocation.fromLine?<MapPin size={10}/>:null}{labelLocation.code||'Sin ubicación'}</small></span></button>}
+      {onChangeFamily&&<button type="button" className="secondary compact-btn audit-family-button" onClick={() => onChangeFamily(line)}
+        title={`Pasar ${line.snapshot_code} a otra línea si está mal clasificado`}><ArrowLeftRight size={15}/> Cambiar línea</button>}
+      {!onLabel&&!onChangeFamily&&<span className="audit-muted-value">—</span>}</div></td>
     <td className="audit-action-cell audit-save-col"><button className={`secondary audit-save-button${countConfirmed?' confirmed':''}`} disabled={disabled} onClick={saveCount}><Save size={15}/>{countConfirmed?'Guardar conformidad':'Guardar'}</button></td>
   </tr>;
 }

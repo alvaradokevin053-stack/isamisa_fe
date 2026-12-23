@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Ban, CheckCircle2, Download, Eye, FileSpreadsheet, FileUp, Info, Link2, Loader2, Plus, QrCode, Save, ScanLine,
   Trash2, TriangleAlert, Truck, Upload, Warehouse,
@@ -306,6 +306,12 @@ function ExcelImport({ ctx, onBack }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [expanded, setExpanded] = useState(null);
+  // La vista previa es temporal en el servidor: si se sale de la carga sin confirmar, se descarta.
+  const pendingId = useRef(null);
+  useEffect(() => { pendingId.current = preview?.import_id ?? null; }, [preview]);
+  useEffect(() => () => {
+    if (pendingId.current != null) post(`/api/rq/imports/${pendingId.current}/discard`).catch(() => {});
+  }, []);
 
   async function upload(event) {
     const file = event.target.files?.[0];
@@ -326,7 +332,13 @@ function ExcelImport({ ctx, onBack }) {
     try {
       const data = await post(`/api/rq/imports/${preview.import_id}/confirm`, { exclude: [...excluded] });
       setResult(data); setPreview(null); notify(data.message); bump();
-    } catch (error) { fail(error); }
+    } catch (error) {
+      // Vista previa vencida o reemplazada desde otra pestaña: hay que volver a subir el archivo.
+      if (error.status === 404 || error.status === 410) {
+        setPreview(null);
+        fail(new Error('La vista previa expiró. Vuelve a subir el Excel para revisarlo y confirmarlo.'));
+      } else fail(error);
+    }
     finally { setBusy(false); }
   }
   async function discard() {
@@ -348,6 +360,7 @@ function ExcelImport({ ctx, onBack }) {
     <ol className="rq-steps-hint"><li className={!preview && !result ? 'now' : 'done'}>Sube el archivo</li><li className={preview ? 'now' : result ? 'done' : ''}>Revisa la vista previa</li><li className={result ? 'now' : ''}>Confirma la importación</li></ol>
     {!preview && !result && <Empty icon={FileSpreadsheet} title="Aún no hay un archivo cargado" text="Nada se guarda hasta que confirmes."/>}
     {preview && <>
+      <div className="rq-banner info"><FileSpreadsheet size={16}/><span><b>Vista previa temporal de {preview.filename}.</b> El Excel se guarda en el servidor solo al confirmar; si subes otro, reemplaza a este. Se descarta sola a las {new Date(preview.expires_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}.</span></div>
       <div className="rq-kpis compact">
         <div className="rq-kpi"><span className="rq-kpi-label">Filas leídas</span><strong>{preview.total_rows}</strong></div>
         <div className="rq-kpi" style={{ '--c': '#16A34A' }}><span className="rq-kpi-label">Documentos válidos</span><strong>{preview.documents.filter(doc => !doc.errors.length).length}</strong></div>

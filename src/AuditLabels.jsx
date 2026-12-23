@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, ListPlus, Printer, Ruler, Tag, Trash2, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, ListPlus, MapPin, Printer, Ruler, Tag, Trash2, Warehouse, X } from 'lucide-react';
 import {
   LABEL_STORAGE, LabelArtwork, LabelPrintSheet, mm, printWhenReady, readCalibration, readLabelSettings, readStorage, useFontsSettled, useLabelArtwork, writeStorage
 } from './labelPrint';
@@ -21,18 +21,39 @@ const PREVIEW_WIDTH = 300;
 const MM_TO_PX = 96 / 25.4;
 
 export const labelProduct = line => ({ code: line.snapshot_code, description: line.snapshot_description, unit: line.snapshot_unit });
+export const MAX_LOCATION = 80;
+export const normalizeLocation = value => String(value ?? '').split(/\s+/).filter(Boolean).join(' ');
+
+// La etiqueta lleva la ubicación escrita para el producto en la toma (lo guardado o lo que se está escribiendo).
+// Solo si el producto aún no tiene ubicación se imprime el código del almacén de la toma.
+export function labelLocationFor(line, draft, fallback = '') {
+  const typed = normalizeLocation(draft?.location_code ?? line.location_code);
+  return typed ? { code: typed, fromLine: true } : { code: fallback, fromLine: false };
+}
 const copiesOf = value => Math.min(MAX_COPIES, Math.max(1, Number.parseInt(value, 10) || 1));
 const formatMm = value => Number(value).toLocaleString('es-PE', { maximumFractionDigits: 1 });
 const sizeText = settings => `${formatMm(settings.width)} × ${formatMm(settings.height)} mm`;
 const sizeKey = (width, height) => `${Number(width)}x${Number(height)}`;
 const savedSizes = () => readStorage(LABEL_STORAGE.saved, []).filter(item => isValidLabelSize(Number(item?.width), Number(item?.height)));
 
-// Vista previa a escala de una etiqueta, para que quepa en el espacio dado.
+// Vista previa a escala de una etiqueta: cabe en el espacio dado y, en pantallas angostas, en el ancho disponible.
 function LabelPreview({ label, logo, settings, maxWidth = PREVIEW_WIDTH, maxHeight = 190 }) {
-  const scale = Math.min(1.6, maxWidth / (settings.width * MM_TO_PX), maxHeight / (settings.height * MM_TO_PX));
-  return <div style={{ width: `${settings.width * scale}mm`, height: `${settings.height * scale}mm` }}>
-    <div style={{ width: mm(settings.width), height: mm(settings.height), transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-      <LabelArtwork layout={label.layout} code={label.product.code} unit={label.product.unit} location={label.location.code} qrCode={label.qr} logo={logo}/>
+  const box = useRef(null);
+  const [room, setRoom] = useState(maxWidth);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => { if (entry.contentRect.width) setRoom(entry.contentRect.width); });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const width = Math.min(maxWidth, room);
+  const scale = Math.min(1.6, width / (settings.width * MM_TO_PX), maxHeight / (settings.height * MM_TO_PX));
+  return <div ref={box} className="audit-label-fit">
+    <div className="audit-label-sheet" style={{ width: `${settings.width * scale}mm`, height: `${settings.height * scale}mm` }}>
+      <div style={{ width: mm(settings.width), height: mm(settings.height), transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+        <LabelArtwork layout={label.layout} code={label.product.code} unit={label.product.unit} location={label.location.code} qrCode={label.qr} logo={logo}/>
+      </div>
     </div>
   </div>;
 }
@@ -44,12 +65,15 @@ function unitCopies(line, draft) {
     ? quantity : null;
 }
 
-export function AuditLabelDialog({ line, draft, location, queued, onClose, onQueue, onPrint, isNew = false }) {
+export function AuditLabelDialog({ line, draft, fallbackLocation, queued, onClose, onQueue, onPrint, onLocationChange, isNew = false }) {
   const dialog = useRef(null);
   const settings = useRef(readLabelSettings()).current;
   const [copies, setCopies] = useState(String(queued?.quantity || 1));
   const [reason, setReason] = useState(queued?.reason || 'SIN_ETIQUETA');
   const perUnit = unitCopies(line, draft);
+  // El campo es el mismo Ubicación del producto: escribir aquí cambia la fila y la vista previa a la vez.
+  const typedLocation = draft?.location_code ?? line.location_code ?? '';
+  const location = labelLocationFor(line, draft, fallbackLocation);
   const item = { key: line.id, line, product: labelProduct(line), location, quantity: copiesOf(copies), reason };
   const { labels, logo, error } = useLabelArtwork([item], settings);
   const preview = labels[0];
@@ -85,6 +109,13 @@ export function AuditLabelDialog({ line, draft, location, queued, onClose, onQue
             onBlur={() => setCopies(String(copiesOf(copies)))}/></label>
         {perUnit && <button type="button" className="secondary compact-btn audit-label-per-unit" onClick={() => setCopies(String(perUnit))}>
           Una por unidad contada ({perUnit})</button>}
+        <label className="field audit-label-location"><span><MapPin size={13}/> Ubicación en la etiqueta</span>
+          <input value={typedLocation} maxLength={MAX_LOCATION} placeholder={fallbackLocation ? `Sin ubicación: ${fallbackLocation}` : 'Ej. A-01-N2'}
+            autoFocus={!location.fromLine} onChange={event => onLocationChange?.(event.target.value)}/>
+          <small className={location.fromLine ? 'from-line' : ''}>{location.fromLine
+            ? <><MapPin size={12}/> Ubicación del producto en esta toma. Se guarda en el conteo al imprimir.</>
+            : <><Warehouse size={12}/> Sin ubicación registrada: se imprime el código del almacén{fallbackLocation ? ` (${fallbackLocation})` : ''}.</>}</small>
+        </label>
       </div>
     </div>
 
@@ -104,7 +135,7 @@ export function AuditLabelTray({ items, busy, onChange, onRemove, onClear, onPri
   return <section className={`audit-label-tray${open ? ' open' : ''}`} aria-label="Cola de etiquetas">
     {open && <ul>
       {items.map(item => <li key={item.key}>
-        <div><b>{item.product.code}</b><small>{item.product.description} · {labelReasonText(item.reason)}</small></div>
+        <div><b>{item.product.code}</b><small>{item.location.code ? `${item.location.code} · ` : ''}{item.product.description} · {labelReasonText(item.reason)}</small></div>
         <input type="number" min="1" max={MAX_COPIES} value={item.quantity} aria-label={`Copias de ${item.product.code}`}
           onChange={event => onChange(item.key, copiesOf(event.target.value))}/>
         <button type="button" className="audit-label-remove" onClick={() => onRemove(item.key)} aria-label={`Quitar ${item.product.code}`}><Trash2 size={15}/></button>

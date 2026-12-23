@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus, MoveHorizontal } from 'lucide-react';
 import { palette, status } from './dashboardTheme';
 
 // Piezas pequeñas que comparten todas las secciones del dashboard.
@@ -83,4 +83,9 @@ export function Sparkline({ values = [], width = 80, height = 24, color = palett
 export function Swatch({ color, shape = 'square', bordered = false }) {
   return <span className="ii-swatch" data-shape={shape} aria-hidden="true"
     style={{ background: color, color, border: bordered ? `1px solid ${palette.pendingBorder}` : undefined }}/>;
+}
+
+// Aviso para pantallas angostas: la tabla tiene más columnas a la derecha (solo visible por CSS en móviles y tabletas).
+export function ScrollHint() {
+  return <p className="ii-scroll-hint" aria-hidden="true"><MoveHorizontal size={14}/>Desliza la tabla para ver todas las columnas</p>;
 }

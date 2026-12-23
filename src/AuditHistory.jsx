@@ -1,10 +1,33 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Eye, FileText, History, Paperclip, Search } from 'lucide-react';
+import { ArrowLeft, Download, Eye, FileText, History, Layers, Paperclip, Search } from 'lucide-react';
 import { api, apiUrl } from './api';
 import { downloadAuditReconciliation } from './auditExcel';
 import { createAuditPdf, formatAuditDate, isClosedAudit, loadAuditDocuments } from './auditReport';
+import PlanGeneral from './PlanGeneral';
+import { createPlanPdf, fileBase, scopeLabel } from './planExport';
 
-const types = { GENERAL: 'General', PARCIAL: 'Parcial', SELECTIVA: 'Selectiva' };
+const types = { GENERAL: 'General', PLAN: 'General por líneas', PARCIAL: 'Parcial', SELECTIVA: 'Selectiva' };
+
+// Un plan por líneas figura como un solo inventario en cuanto cierra su primera línea; sus tomas de línea se
+// consultan desde su inventario general.
+function planScope(plan) {
+  const total = plan.progress.lines_total - (plan.progress.lines_without_stock || 0);
+  const closed = plan.progress.lines_closed ?? plan.progress.lines_done;
+  return scopeLabel({ plan, scope: { lines_closed: closed, lines_total: total, complete: total > 0 && closed === total } });
+}
+
+function PlanHistoryDetail({ plan, location, onBack, onOpenAudit, setError }) {
+  return <section className="audit-operation audit-history-detail plan-detail">
+    <div className="audit-page-heading">
+      <div>
+        <button type="button" className="audit-back-link" onClick={onBack}><ArrowLeft size={15}/> Volver a Inventariado</button>
+        <h2>{plan.number}</h2>
+        <p>Inventario general por líneas · {location} · {plan.start_date.split('-').reverse().join('/')} – {plan.end_date.split('-').reverse().join('/')} · {plan.responsible}</p>
+      </div>
+    </div>
+    <PlanGeneral planId={plan.id} location={location} setError={setError} onOpenAudit={onOpenAudit}/>
+  </section>;
+}
 const pageSize = 25;
 const number = new Intl.NumberFormat('es-PE');
 const money = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -123,6 +146,8 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
   const [filters, setFilters] = useState({ search: '', warehouse: '', subwarehouse: '', period: '', type: '' });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState(null);
+  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [plans, setPlans] = useState([]);
   const [summaries, setSummaries] = useState(null);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(null);
@@ -131,6 +156,8 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
     let active = true;
     api('/api/audits/summaries').then(data => { if (active) setSummaries(new Map(data.map(row => [row.audit_id, row]))); })
       .catch(err => { if (active) setError(`No se pudieron consultar los indicadores: ${err.message}`); });
+    api('/api/inventory-plans').then(data => { if (active) setPlans(data); })
+      .catch(err => { if (active) setError(`No se pudieron consultar los planes por líneas: ${err.message}`); });
     return () => { active = false; };
   }, []);
 
@@ -143,10 +170,17 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
   const warehouseById = new Map(warehouses.map(warehouse => [warehouse.id, warehouse]));
   const subwarehouseById = new Map(subwarehouses.map(subwarehouse => [subwarehouse.id, subwarehouse]));
 
+  const locationOf = row => `${warehouseById.get(row.warehouse_id)?.name || 'Almacén'}${subwarehouseById.get(row.subwarehouse_id) ? ` · ${subwarehouseById.get(row.subwarehouse_id).name}` : ''}`;
+
   async function downloadPdf(audit) {
     setError('');
-    setDownloading(audit.id);
+    setDownloading(audit.key || audit.id);
     try {
+      if (audit.kind === 'plan') {
+        const { doc, report } = await createPlanPdf(audit.plan.id, locationOf(audit));
+        doc.save(`${fileBase(report)}.pdf`);
+        return;
+      }
       const pdf = await createAuditPdf(audit, warehouseById.get(audit.warehouse_id), subwarehouseById.get(audit.subwarehouse_id));
       pdf.save(`${audit.number}_informe.pdf`);
     } catch (err) {
@@ -157,7 +191,14 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
   }
 
   const term = filters.search.trim().toLocaleLowerCase('es-PE');
-  const closed = audits.filter(isClosedAudit);
+  const planRows = plans.filter(plan => (plan.progress.lines_closed ?? plan.progress.lines_done) > 0).map(plan => ({
+    kind: 'plan', key: `plan-${plan.id}`, id: plan.id, plan, number: plan.number, warehouse_id: plan.warehouse_id,
+    subwarehouse_id: plan.subwarehouse_id, period: plan.start_date.slice(0, 7), audit_type: 'PLAN', responsible: plan.responsible,
+    closed_at: plan.closed_at, created_at: plan.created_at, scope: planScope(plan),
+    counted: plan.progress.counted, eri: plan.progress.eri
+  }));
+  // Las tomas de línea de un plan se consolidan en su inventario general.
+  const closed = [...audits.filter(audit => isClosedAudit(audit) && !audit.plan_id), ...planRows];
   const periods = [...new Set(closed.map(audit => audit.period))].sort().reverse();
   const rows = closed.filter(audit => String(audit.number).toLocaleLowerCase('es-PE').includes(term)
     && (!filters.warehouse || String(audit.warehouse_id) === filters.warehouse)
@@ -171,10 +212,16 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
 
   if (selected) return <AuditHistoryDetail key={selected.id} audit={selected} warehouse={warehouseById.get(selected.warehouse_id)}
     subwarehouse={subwarehouseById.get(selected.subwarehouse_id)} onBack={() => setSelected(null)}/>;
+  if (selectedPlan) return <PlanHistoryDetail plan={selectedPlan} location={locationOf(selectedPlan)} setError={setError}
+    onBack={() => setSelectedPlan(null)} onOpenAudit={auditId => {
+      const audit = audits.find(item => item.id === auditId);
+      if (audit && isClosedAudit(audit)) setSelected(audit);
+      else setError('Esa toma de línea sigue en curso: consúltala desde Toma de inventario.');
+    }}/>;
 
   return <section className="audit-operation audit-history">
     <div className="audit-page-heading">
-      <div className="audit-heading-main"><span className="audit-heading-icon"><History size={20}/></span><div><h2>Inventariado</h2><p>Histórico de inventarios cerrados</p></div></div>
+      <div className="audit-heading-main"><span className="audit-heading-icon"><History size={20}/></span><div><h2>Inventariado</h2><p>Inventarios cerrados; cada plan por líneas figura como un solo inventario general</p></div></div>
       <button type="button" className="secondary" onClick={onBack}><ArrowLeft size={15}/> Volver a tomas</button>
     </div>
     <div className="audit-history-filters">
@@ -197,8 +244,21 @@ export default function AuditHistory({ audits, warehouses, subwarehouses, onBack
       <div className="table-wrap audit-table audit-history-table"><table>
         <thead><tr><th>N.º de inventario</th><th>Ubicación</th><th>Periodo</th><th>Fecha de cierre</th><th>Responsable</th><th>SKUs contados</th><th>ERI</th><th>Acciones</th></tr></thead>
         <tbody>{rows.slice(offset, offset + pageSize).map(audit => {
-          const summary = summaries?.get(audit.id);
           const subwarehouse = subwarehouseById.get(audit.subwarehouse_id);
+          if (audit.kind === 'plan') return <tr key={audit.key} className="audit-history-plan">
+            <td data-label="N.º de inventario"><b><Layers size={14}/> {audit.number}</b><small>{audit.scope}</small></td>
+            <td data-label="Ubicación">{warehouseById.get(audit.warehouse_id)?.name || '—'}<small>{subwarehouse?.name || 'Principal'}</small></td>
+            <td data-label="Periodo">{audit.plan.start_date.slice(0, 7) === audit.plan.end_date.slice(0, 7) ? audit.period : `${audit.period} a ${audit.plan.end_date.slice(0, 7)}`}</td>
+            <td data-label="Fecha de cierre">{audit.closed_at ? formatAuditDate(audit.closed_at) : 'En curso'}</td><td data-label="Responsable">{audit.responsible}</td>
+            <td data-label="SKUs contados">{number.format(audit.counted || 0)}</td>
+            <td data-label="ERI">{audit.counted ? <b className="audit-eri-value">{Number(audit.eri).toFixed(2)}%</b> : '—'}</td>
+            <td className="audit-open-cell"><div className="audit-toolbar-actions">
+              <button type="button" className="secondary compact-btn" onClick={() => setSelectedPlan(audit.plan)}><Eye size={15}/> Ver inventario</button>
+              <button type="button" className="secondary compact-btn" aria-label={`Descargar PDF del inventario general ${audit.number}`}
+                disabled={downloading !== null} onClick={() => downloadPdf(audit)}><FileText size={15}/>{downloading === audit.key ? 'Generando…' : 'PDF'}</button>
+            </div></td>
+          </tr>;
+          const summary = summaries?.get(audit.id);
           return <tr key={audit.id}>
             <td data-label="N.º de inventario"><b>{audit.number}</b><small>{types[audit.audit_type] || 'General'}</small></td>
             <td data-label="Ubicación">{warehouseById.get(audit.warehouse_id)?.name || '—'}<small>{subwarehouse?.name || 'Principal'}</small></td>

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Camera, Check, CircleCheck, Images, ScanLine, Tag, X } from 'lucide-react';
-import { apiUrl } from './api';
-import { useProductPhotos } from './productPhotos';
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Check, CircleCheck, Layers, MapPin, ScanLine, Tag, X } from 'lucide-react';
+import { MAX_LOCATION, labelLocationFor } from './AuditLabels';
 import { QtyStepper, automaticReason, isCountedQuantity } from './auditInputs';
 import { ProgressMeter } from './AuditProgress';
 
@@ -26,18 +25,18 @@ function initialForm(line, draft = {}) {
     reason: isOther ? 'OTROS' : savedReason || automaticReason(quantity, line.system_qty),
     other: draft.other_reason ?? (isOther ? savedReason.slice(6).trim() : ''),
     notes: draft.notes ?? line.notes ?? '',
-    location: draft.location_code ?? line.location_code ?? '',
     lot: draft.lot ?? line.lot ?? ''
   };
 }
 
 // Ficha de un producto: los cambios se guardan como borrador al escribir, igual que en la tabla.
-function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reasons, reasonLabel, onAttachEvidence, onViewPhotos, onLabel, onSaved, onPrevious, hasPrevious, isLast, direction }) {
+function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reasons, reasonLabel, onLabel, onChangeFamily, fallbackLocation, onSaved, onPrevious, hasPrevious, isLast, direction }) {
   const [form, setForm] = useState(() => initialForm(line, draft));
   const [saving, setSaving] = useState(false);
   const quantityRef = useRef(null);
-  const { photos } = useProductPhotos(line.product_id);
-  const photo = photos?.[0];
+  // La ubicación se lee del borrador compartido con la tabla y el diálogo de etiqueta.
+  const location = draft?.location_code ?? line.location_code ?? '';
+  const labelLocation = labelLocationFor(line, draft, fallbackLocation);
   const variance = varianceOf(form.qty, line.system_qty);
   const savedQty = line.physical_qty;
   const unsaved = String(form.qty) !== String(savedQty ?? '') || form.confirmed !== Boolean(line.count_confirmed);
@@ -85,10 +84,10 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
     const savedReason = form.reason === 'OTROS' ? `OTROS: ${form.other.trim()}` : form.reason || automaticReason(form.qty, line.system_qty);
     onDraftChange(line, {
       physical_qty: form.qty, reason: savedReason, other_reason: form.other, condition: form.condition, notes: form.notes,
-      location_code: form.location, lot: form.lot, count_confirmed: form.confirmed
+      location_code: location, lot: form.lot, count_confirmed: form.confirmed
     });
     setSaving(true);
-    const saved = await countLine(line, form.qty, savedReason, form.notes, form.condition, form.location, '', '', form.confirmed, form.lot);
+    const saved = await countLine(line, form.qty, savedReason, form.notes, form.condition, location, '', '', form.confirmed, form.lot);
     setSaving(false);
     if (!saved) {
       quantityRef.current?.focus();
@@ -102,13 +101,11 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
   return <>
     <div className={`aq-card aq-${variance.tone}${direction ? ` aq-enter-${direction}` : ''}`}>
       <div className="aq-product">
-        {photo
-          ? <button type="button" className="aq-photo" onClick={() => onViewPhotos(line)} aria-label={`Ver fotos de ${line.snapshot_code}`}><img src={apiUrl(photo.url)} alt=""/></button>
-          : <span className="product-avatar aq-avatar">{String(line.snapshot_code).slice(0, 2).toUpperCase()}</span>}
+        <span className="product-avatar aq-avatar">{String(line.snapshot_code).slice(0, 2).toUpperCase()}</span>
         <div className="aq-product-text">
           <b>{line.snapshot_code}</b>
           <span>{line.snapshot_description}</span>
-          <small>{line.snapshot_family || 'Sin familia'} · {line.snapshot_unit}</small>
+          <small className="audit-product-family"><Layers size={11}/>{line.snapshot_family || 'Sin familia'} · {line.snapshot_unit}</small>
           <div className="aq-badges">
             {Number(line.system_qty) === 0 && <em className="audit-zero-badge">Sin stock en sistema</em>}
             {savedQty != null && !unsaved && <em className="aq-saved"><Check size={12}/> Guardado</em>}
@@ -149,23 +146,30 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
           {form.reason === 'OTROS' && <input className="aq-other" value={form.other} disabled={locked} placeholder="Especifica el motivo"
             onChange={event => update({ other: event.target.value }, { other_reason: event.target.value })}/>}
         </label>
-        <details className="aq-more" open={Boolean(form.location || form.lot || form.notes) || undefined}>
-          <summary>Ubicación, lote y notas</summary>
+        <label className="aq-field aq-location"><span><MapPin size={13}/> Ubicación</span>
+          <div className="aq-location-row">
+            <input value={location} maxLength={MAX_LOCATION} disabled={saving} placeholder={fallbackLocation ? `Sin ubicación: ${fallbackLocation}` : 'Ubicación'}
+              aria-label={`Ubicación de ${line.snapshot_code}`} onChange={event => onDraftChange(line, { location_code: event.target.value })}
+              onKeyDown={event => { if (event.key === 'Enter' && onLabel) { event.preventDefault(); onLabel(line); } }}/>
+            {onLabel && <button type="button" className="secondary aq-label" onClick={() => onLabel(line)}
+              title={`Imprime con ${labelLocation.fromLine ? `la ubicación ${labelLocation.code}` : 'el código del almacén'}`}>
+              <Tag size={16}/> {line.labels_printed > 0 ? `Etiquetar otra vez (${line.labels_printed})` : 'Imprimir etiqueta'}</button>}
+          </div>
+          <small className={labelLocation.fromLine ? 'aq-location-hint from-line' : 'aq-location-hint'}>{labelLocation.fromLine
+            ? `La etiqueta se imprime con la ubicación ${labelLocation.code}.`
+            : `Sin ubicación: la etiqueta lleva el código del almacén${labelLocation.code ? ` (${labelLocation.code})` : ''}.`}</small>
+        </label>
+        <details className="aq-more" open={Boolean(form.lot || form.notes) || undefined}>
+          <summary>Lote y notas</summary>
           <div className="aq-more-grid">
-            <label className="aq-field"><span>Ubicación</span><input value={form.location} maxLength={80} disabled={locked} placeholder="Ubicación"
-              onChange={event => update({ location: event.target.value }, { location_code: event.target.value })}/></label>
             <label className="aq-field"><span>Lote</span><input value={form.lot} maxLength={80} disabled={locked} placeholder="Lote"
               onChange={event => update({ lot: event.target.value }, { lot: event.target.value })}/></label>
             <label className="aq-field aq-wide"><span>Notas</span><input value={form.notes} disabled={locked} placeholder="Observación"
               onChange={event => update({ notes: event.target.value }, { notes: event.target.value })}/></label>
           </div>
         </details>
-        <div className="aq-evidence">
-          <button type="button" className="secondary" onClick={() => onAttachEvidence(line)}><Camera size={16}/> Adjuntar evidencia</button>
-          <button type="button" className="secondary" onClick={() => onViewPhotos(line)}><Images size={16}/> Ver fotos</button>
-          {onLabel && <button type="button" className="secondary aq-label" onClick={() => onLabel(line)}>
-            <Tag size={16}/> {line.labels_printed > 0 ? `Etiquetar otra vez (${line.labels_printed})` : 'Imprimir etiqueta'}</button>}
-        </div>
+        {onChangeFamily && <button type="button" className="secondary aq-family" onClick={() => onChangeFamily(line)}>
+          <ArrowLeftRight size={16}/> Cambiar de línea</button>}
       </div>
     </div>
 
@@ -180,7 +184,7 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
 
 // Conteo producto por producto: se desliza a los lados para avanzar o retroceder.
 export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onDraftChange, countLine, setError, reasons, reasonLabel,
-  counted, total, onScan, onAttachEvidence, onViewPhotos, onLabel, onClose }) {
+  counted, total, onScan, onLabel, onChangeFamily, fallbackLocation, onClose }) {
   const dialog = useRef(null);
   const lastIndex = useRef(0);
   const touch = useRef(null);
@@ -256,7 +260,7 @@ export default function AuditQuickCount({ lines, lineId, onNavigate, drafts, onD
           </div>
         </div>
         : <QuickCountCard key={line.id} line={line} draft={drafts.get(line.id)} onDraftChange={onDraftChange} countLine={countLine}
-          setError={setError} reasons={reasons} reasonLabel={reasonLabel} onAttachEvidence={onAttachEvidence} onViewPhotos={onViewPhotos} onLabel={onLabel}
+          setError={setError} reasons={reasons} reasonLabel={reasonLabel} onLabel={onLabel} onChangeFamily={onChangeFamily} fallbackLocation={fallbackLocation}
           direction={direction} hasPrevious={index > 0} isLast={nextId == null}
           onPrevious={() => go(-1)} onSaved={() => afterSave(nextId)}/>}
     </div>
