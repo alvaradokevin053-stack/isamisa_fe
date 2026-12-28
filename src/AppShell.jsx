@@ -20,6 +20,16 @@ export function Avatar({ user, size = 36 }) {
 
 // ---------- Menú lateral ----------
 
+function NavItem({ item, section, onSelect, child = false }) {
+  const Icon = item.icon;
+  const selected = section === item.label;
+  return <button type="button" className={`nav-item${child ? ' nav-child' : ''} ${selected ? 'selected' : ''}`} style={moduleStyle(item)}
+    data-label={item.label} aria-label={item.label} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(item.label)}>
+    <span className="nav-icon"><Icon size={child ? 15 : 17} aria-hidden="true"/></span>
+    <span className="nav-text">{item.label}</span>
+  </button>;
+}
+
 export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, onClose, user, onAccount, onSignOut }) {
   const groups = useMemo(() => items.reduce((list, item) => {
     const last = list[list.length - 1];
@@ -54,13 +64,13 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
         {groups.map(group => <div className="nav-group" key={group.name}>
           <span className="nav-caption">{group.name}</span>
           {group.items.map(item => {
-            const Icon = item.icon;
-            const selected = section === item.label;
-            return <button key={item.label} type="button" className={`nav-item ${selected ? 'selected' : ''}`} style={moduleStyle(item)}
-              data-label={item.label} aria-label={item.label} aria-current={selected ? 'page' : undefined} onClick={() => onSelect(item.label)}>
-              <span className="nav-icon"><Icon size={17} aria-hidden="true"/></span>
-              <span className="nav-text">{item.label}</span>
-            </button>;
+            // El submódulo aparece al entrar a su módulo; en el teléfono, siempre: el menú se cierra al elegir.
+            const showChildren = item.children && (open || section === item.label || item.children.some(child => child.label === section));
+            return <div className="nav-branch" key={item.label}>
+              <NavItem item={item} section={section} onSelect={onSelect}/>
+              {showChildren && <div className="nav-children">{item.children.map(child =>
+                <NavItem key={child.label} item={child} section={section} onSelect={onSelect} child/>)}</div>}
+            </div>;
           })}
         </div>)}
       </nav>

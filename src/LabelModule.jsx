@@ -238,8 +238,8 @@ function ProductSearch({ products, families, ready, loading, emptyMessage, place
         {loading && <RefreshCw className="label-spin" size={16}/>}
         {query && <button type="button" className="label-search-clear" onClick={() => setQuery('')} aria-label="Limpiar búsqueda"><X size={15}/></button>}
       </div>
-      <select value={family} disabled={!ready || !families.length} onChange={event => setFamily(event.target.value)} aria-label="Filtrar por familia">
-        <option value="">Todas las familias</option>
+      <select value={family} disabled={!ready || !families.length} onChange={event => setFamily(event.target.value)} aria-label="Filtrar por línea">
+        <option value="">Todas las líneas</option>
         {families.map(item => <option key={item} value={item}>{item}</option>)}
       </select>
     </div>

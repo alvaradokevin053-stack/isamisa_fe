@@ -1,4 +1,4 @@
-import { ClipboardCheck, Database, FileChartColumn, LayoutDashboard, PackageCheck, QrCode, Settings, Warehouse } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, Database, FileChartColumn, LayoutDashboard, PackageCheck, QrCode, Settings, Warehouse } from 'lucide-react';
 
 // Un solo color de acción en todo el sistema: el azul institucional. Así el botón principal, la pestaña activa o el
 // chip seleccionado se ven igual en cualquier módulo, y el color queda libre para informar (rojo faltante o anular,
@@ -12,14 +12,16 @@ const families = { analysis: brand, masters: brand, operation: brand, system: br
 export const modules = [
   { label: 'Dashboard 360°', key: 'dashboard', ...families.analysis, icon: LayoutDashboard, group: 'General',
     description: 'Exactitud, impacto y seguimiento de los inventarios en una sola vista.' },
-  { label: 'Toma de inventario', key: 'audits', ...families.operation, icon: ClipboardCheck, group: 'Operación',
-    description: 'Conteo, evaluación, conciliación y cierre de cada auditoría.' },
+  { label: 'Toma de inventario', key: 'audits', ...families.operation, icon: ClipboardList, group: 'Operación',
+    description: 'Conteo, conciliación y cierre de cada auditoría.',
+    children: [{ label: 'Evaluación de almacenes', key: 'audits', ...families.operation, icon: ClipboardCheck, group: 'Toma de inventario',
+      description: 'Evalúa el almacén de cada inventario cerrado con criterios editables.' }] },
   { label: 'RQ', key: 'receipts', ...families.operation, icon: PackageCheck, group: 'Operación',
     description: 'Gestión integral de requerimientos (RQ): registro, picking, packing, despacho y entrega.' },
   { label: 'Etiquetas QR', key: 'labels', ...families.operation, icon: QrCode, group: 'Operación',
     description: 'Diseño e impresión de etiquetas QR en la medida que necesites.' },
   { label: 'Reportes e históricos', key: 'reports', ...families.analysis, icon: FileChartColumn, group: 'Análisis',
-    description: 'Diferencias valorizadas por almacén, periodo y familia.' },
+    description: 'Diferencias valorizadas por almacén, periodo y línea.' },
   { label: 'Data maestras', key: 'master_data', ...families.masters, icon: Database, group: 'Maestros',
     description: 'Catálogo de productos y bases de stock por almacén.' },
   { label: 'Almacenes', key: 'warehouses', ...families.masters, icon: Warehouse, group: 'Maestros',
@@ -28,7 +30,9 @@ export const modules = [
     description: 'Tu cuenta, usuarios y permisos de acceso.' },
 ];
 
-export const moduleByLabel = label => modules.find(module => module.label === label) || modules[0];
+// Un submódulo comparte el acceso de su módulo y aparece debajo de él en el menú.
+export const withChildren = list => list.flatMap(module => [module, ...(module.children || [])]);
+export const moduleByLabel = label => withChildren(modules).find(module => module.label === label) || modules[0];
 
 // Variables CSS del módulo activo; se aplican en el contenedor principal.
 export const moduleStyle = module => ({
@@ -71,12 +75,12 @@ export function writePrefs(user, patch) {
 export function messageTone(text) {
   const value = String(text || '').trim();
   if (!value) return null;
-  if (/^(aún no|especifica|ingresa|selecciona|guarda o cancela|la confirmación)/i.test(value)) return 'warning';
+  if (/^(aún no|especifica|ingresa|selecciona|guarda o cancela|falta calificar|la confirmación)/i.test(value)) return 'warning';
   if (/no se pudo|error|fall[óo]|inválid|denegad|no autorizado/i.test(value)) return 'error';
   // Cambio de línea de un SKU y etiquetas en cola o enviadas a impresión durante la toma.
   if (/(pasó a la línea|salió de esta toma|en la cola \(|enviad[oa]s? a impresión)/i.test(value)) return 'success';
   // Planes por líneas: agregar, iniciar, reasignar, posponer o recontar una línea y cambiar el límite en paralelo.
   if (/(se agregó al plan|iniciad[oa]:|reasignad[oa] a|pasó al final del orden|se recontará|^líneas en paralelo:)/i.test(value)) return 'success';
-  if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|anulad[oa]|(des)?activad[oa])/i.test(value)) return 'success';
+  if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|finalizad[oa]|reabiert[oa]|aplicad[oa]s?|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|anulad[oa]|(des)?activad[oa])/i.test(value)) return 'success';
   return 'error';
 }

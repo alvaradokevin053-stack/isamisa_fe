@@ -179,8 +179,8 @@ export default function ManagementDashboard({ refreshToken, onSynced, openAudit,
     return [['Indicador', 'Resultado'],
       ['ERI', percentage(view.eri.current)], ['Variación frente al cierre anterior', pp(view.eri.variation)], ['Meta', percentage(rules.meta)],
       ['ERI inicial', percentage(view.eri.initial)], ['ERI tras conciliación', percentage(view.eri.reconciled)],
-      ['Líneas programadas', integer(current.planned)], ['Líneas contadas', integer(current.counted)], ['Líneas exactas', integer(current.exact)],
-      ['Líneas con faltante', integer(current.short)], ['Líneas con excedente', integer(current.over)], ['Líneas pendientes', integer(current.pending)],
+      ['Registros programados', integer(current.planned)], ['Registros contados', integer(current.counted)], ['Registros exactos', integer(current.exact)],
+      ['Registros con faltante', integer(current.short)], ['Registros con excedente', integer(current.over)], ['Registros pendientes', integer(current.pending)],
       ['Avance', percentage(current.progress)], ['SKU contados', integer(current.audited_skus)], ['SKU en bases vigentes', integer(data.stock.sku_count)],
       ['Stock vigente', monetaryList(data.stock.money)], ['Faltantes', monetaryList(current.money, 'shortage')],
       ['Excedentes', monetaryList(current.money, 'surplus')], ['Desviación neta', monetaryList(current.money, 'net')],
@@ -191,7 +191,7 @@ export default function ManagementDashboard({ refreshToken, onSynced, openAudit,
   const openRows = () => view.openAudits.map(item => [item.number, item.name, item.responsible, `${item.stage} de 4 · ${item.stageLabel}`,
     item.progress ?? '—', item.daysOpen ?? '—', item.idleDays ?? '—', auditStatus(item.status)]);
   const openHead = ['Auditoría', 'Ubicación', 'Auditor', 'Etapa', 'Avance (%)', 'Días abierta', 'Días sin avance', 'Estado'];
-  const skuHead = ['#', 'SKU', 'Descripción', 'Familia', 'Tipo', `Faltante (${currency})`, `Excedente (${currency})`, `Desviación (${currency})`, '% acum.', 'Auditorías con diferencia', 'Auditorías cerradas'];
+  const skuHead = ['#', 'SKU', 'Descripción', 'Línea', 'Tipo', `Faltante (${currency})`, `Excedente (${currency})`, `Desviación (${currency})`, '% acum.', 'Auditorías con diferencia', 'Auditorías cerradas'];
   const skuRows = rows => rows.map(row => [row.rank, row.code, row.description, row.family, row.type === 'short' ? 'Faltante' : 'Excedente',
     row.short, row.over, row.absolute, row.cumulative, row.differences ?? '—', row.audits ?? '—']);
   // Las tablas de los gráficos traen texto formateado; en Excel se guardan como números y la unidad pasa al encabezado.
@@ -218,10 +218,10 @@ export default function ManagementDashboard({ refreshToken, onSynced, openAudit,
         foot: `Meta ${percentage(rules.meta)} · ${pp(view.eri.variation)} vs. cierre anterior`,
         meter: Number.isFinite(eri) ? { value: eri, target: rules.meta, min: lowest(eri) } : null },
       { label: 'Avance del conteo', value: percentage(current.progress), tone: 'brand',
-        foot: `${integer(current.counted)} de ${integer(current.planned)} líneas contadas`,
+        foot: `${integer(current.counted)} de ${integer(current.planned)} registros contados`,
         meter: Number.isFinite(current.progress) ? { value: current.progress } : null },
-      { label: 'Líneas exactas', value: integer(current.exact), tone: 'good', foot: `${integer(current.short)} con faltante · ${integer(current.over)} con excedente` },
-      { label: 'Líneas pendientes', value: integer(current.pending), tone: Number(current.pending) > 0 ? 'warning' : 'good',
+      { label: 'Registros exactos', value: integer(current.exact), tone: 'good', foot: `${integer(current.short)} con faltante · ${integer(current.over)} con excedente` },
+      { label: 'Registros pendientes', value: integer(current.pending), tone: Number(current.pending) > 0 ? 'warning' : 'good',
         foot: `${integer(current.audited_skus)} SKU contados de ${integer(data.stock.sku_count)}` },
       { label: 'Faltantes', value: monetaryList(current.money, 'shortage'), tone: 'critical', foot: 'Diferencias valorizadas' },
       { label: 'Excedentes', value: monetaryList(current.money, 'surplus'), tone: 'over', foot: 'Diferencias valorizadas' },
@@ -272,7 +272,7 @@ export default function ManagementDashboard({ refreshToken, onSynced, openAudit,
         await exportWorkbook('ISAMISA_Matriz_gerencial', metadata(), [['Matriz', visibleRows]]);
       } else {
         const { exportWorkbook } = await import('./dashboardExport');
-        const history = [['Periodo', 'Fecha', 'Auditoría', 'Ubicación', 'Auditor', 'Estado', 'Programadas', 'Contadas', 'Exactas', 'Con diferencia', 'ERI (%)', 'ERI inicial (%)', 'Avance (%)'],
+        const history = [['Periodo', 'Fecha', 'Auditoría', 'Ubicación', 'Auditor', 'Estado', 'Programados', 'Contados', 'Exactos', 'Con diferencia', 'ERI (%)', 'ERI inicial (%)', 'Avance (%)'],
           ...data.history.map(row => [row.period, row.date, row.number, view.scope.name(row), row.responsible, auditStatus(row.status),
             row.metrics.planned, row.metrics.counted, row.metrics.exact, row.metrics.differences, row.metrics.eri ?? '—', row.metrics.initial_eri ?? '—', row.metrics.progress ?? '—'])];
         await exportWorkbook('ISAMISA_Dashboard_360', metadata(), [
@@ -281,7 +281,7 @@ export default function ManagementDashboard({ refreshToken, onSynced, openAudit,
           ['ERI por almacén', chartSheet(charts.warehouses)],
           ['Mapa de calor', chartSheet(charts.heat)],
           ['Desviación por almacén', chartSheet(charts.byWarehouse)],
-          ['Desviación por familia', chartSheet(charts.byFamily)],
+          ['Desviación por línea', chartSheet(charts.byFamily)],
           ['SKU', [skuHead, ...skuRows(view.skus.rows)]],
           ['Auditorías en curso', [openHead, ...openRows()]],
           ['Alertas', [['Severidad', 'Alerta', 'Detalle'], ...alertRows()]],

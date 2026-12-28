@@ -7,15 +7,15 @@ import { Delta, Swatch, ToneIcon } from './dashboardUi';
 // Resumen ejecutivo: el ERI con su escala de bandas (panel azul) y, a la derecha,
 // el resultado del conteo, las alertas prioritarias y la lectura del periodo.
 
-const ERI_HELP = 'ERI: líneas contadas sin diferencia sobre el total de líneas contadas';
+const ERI_HELP = 'ERI: registros contados sin diferencia sobre el total de registros contados';
 const ALL_LOCATIONS = 'Todas las ubicaciones';
 const TOP_ALERTS = 3;
-const outcomeNames = { exact: 'Exactas', short: 'Faltantes', over: 'Excedentes', pending: 'Pendientes', ...outcomeLabels };
+const outcomeNames = { exact: 'Exactos', short: 'Faltantes', over: 'Excedentes', pending: 'Pendientes', ...outcomeLabels };
 const outcomeItems = [
-  { key: 'exact', color: palette.eri, only: 'las líneas exactas' },
-  { key: 'short', color: palette.short, only: 'las líneas con faltante' },
-  { key: 'over', color: palette.over, only: 'las líneas con excedente' },
-  { key: 'pending', color: palette.pending, bordered: true, only: 'las líneas pendientes' },
+  { key: 'exact', color: palette.eri, only: 'los registros exactos' },
+  { key: 'short', color: palette.short, only: 'los registros con faltante' },
+  { key: 'over', color: palette.over, only: 'los registros con excedente' },
+  { key: 'pending', color: palette.pending, bordered: true, only: 'los registros pendientes' },
 ];
 
 const finite = value => value != null && value !== '' && Number.isFinite(Number(value));
@@ -41,7 +41,7 @@ function scaleTicks(min) {
 }
 
 function statusText(tone, current, meta, gap) {
-  if (tone === 'none') return 'Sin líneas contadas en esta selección';
+  if (tone === 'none') return 'Sin registros contados en esta selección';
   if (tone === 'good') return current > meta ? `En meta: ${eriText(current, meta)} supera la meta de ${level(meta)}` : 'En meta';
   if (tone === 'warning') return `Bajo la meta: faltan ${gapText(gap)} para llegar a ${level(meta)}`;
   if (tone === 'serious') return `En alerta: ${gapText(gap)} bajo la meta`;
@@ -141,7 +141,7 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
     const pct = planned ? value / planned * 100 : null;
     return pct > 0 && pct < 0.05 ? '< 0.1 %' : percentage(pct);
   };
-  const barLabel = `De ${plural(planned, 'línea programada', 'líneas programadas')}: ${plural(count(counts.exact), 'exacta', 'exactas')}, `
+  const barLabel = `De ${plural(planned, 'registro programado', 'registros programados')}: ${plural(count(counts.exact), 'exacto', 'exactos')}, `
     + `${plural(count(counts.short), 'con faltante', 'con faltantes')}, ${plural(count(counts.over), 'con excedente', 'con excedentes')} `
     + `y ${plural(count(counts.pending), 'pendiente', 'pendientes')}.`;
   const filter = patch => onFilter?.(patch);
@@ -197,7 +197,7 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
         <div className="ii-summary-block">
           <div className="ii-summary-head">
             <h3>Resultado del conteo</h3>
-            <span>{plural(planned, 'línea programada', 'líneas programadas')}</span>
+            <span>{plural(planned, 'registro programado', 'registros programados')}</span>
           </div>
           {planned > 0 ? <>
             <div className="ii-summary-bar" role="img" aria-label={barLabel}>
@@ -209,7 +209,7 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
                 const active = outcome === item.key;
                 const name = outcomeNames[item.key];
                 return <button key={item.key} type="button" aria-pressed={active} disabled={!onFilter}
-                  title={active ? 'Volver a ver todas las líneas' : `Ver solo ${item.only}`}
+                  title={active ? 'Volver a ver todos los registros' : `Ver solo ${item.only}`}
                   onClick={() => filter({ outcome: active ? '' : item.key })}>
                   <Swatch color={item.color} bordered={item.bordered}/>
                   <span className="ii-summary-legend-text">
@@ -221,11 +221,11 @@ export function ExecutiveSummary({ view, alerts = [], reading = '', quality = []
               })}
             </div>
             <p className="ii-summary-progress">
-              <strong>Avance {percentage(progress)}</strong> · {integer(counted)} de {plural(planned, 'línea contada', 'líneas contadas')}
+              <strong>Avance {percentage(progress)}</strong> · {integer(counted)} de {plural(planned, 'registro contado', 'registros contados')}
             </p>
           </> : <div className="ii-summary-empty">
-            <p>No hay líneas programadas en esta selección.</p>
-            {outcome && onFilter && <button type="button" className="ii-link" onClick={() => filter({ outcome: '' })}>Ver todas las líneas</button>}
+            <p>No hay registros programados en esta selección.</p>
+            {outcome && onFilter && <button type="button" className="ii-link" onClick={() => filter({ outcome: '' })}>Ver todos los registros</button>}
           </div>}
         </div>
 

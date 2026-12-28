@@ -51,14 +51,14 @@ function familyChart(rows, currency, many) {
     itemStyle: { color, borderRadius: [0, 6, 6, 0] }, data: rows.map(row => Number(row[field]) || 0),
   });
   return {
-    title: `Diferencias por familia${suffix(currency, many)}`,
-    subtitle: `Faltantes y sobrantes en ${currencySymbol(currency)} de las familias con más diferencia.`,
+    title: `Diferencias por línea${suffix(currency, many)}`,
+    subtitle: `Faltantes y sobrantes en ${currencySymbol(currency)} de las líneas con más diferencia.`,
     legend: [{ label: 'Faltantes', color: palette.short }, { label: 'Sobrantes', color: palette.over }],
     height: Math.max(220, rows.length * 48 + 40),
     option: {
       grid,
       xAxis: { ...valueAxis(currency), max: largest * 1.18 },
-      yAxis: categoryAxis(rows.map(row => row.family || 'Sin familia')),
+      yAxis: categoryAxis(rows.map(row => row.family || 'Sin línea')),
       series: [bar('Faltantes', palette.short, 'shortage_value'), bar('Sobrantes', palette.over, 'surplus_value')],
     },
   };

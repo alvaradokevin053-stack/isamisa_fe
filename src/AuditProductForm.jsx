@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { api } from './api';
 import { QtyStepper } from './auditInputs';
 
-export default function AuditProductForm({ onRegister, onClose, initialTerm = '' }) {
+// La línea del producto: en el inventario por línea es la que se está contando; en los demás se elige de las registradas.
+export default function AuditProductForm({ auditId, onRegister, onClose, initialTerm = '' }) {
   const looksLikeCode = initialTerm && !/\s/.test(initialTerm);
   const dialog = useRef(null);
   const [values, setValues] = useState({
@@ -11,10 +13,24 @@ export default function AuditProductForm({ onRegister, onClose, initialTerm = ''
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [lines, setLines] = useState(null);
+  const [linesError, setLinesError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLinesError('');
+    api(`/api/audits/${auditId}/families`).then(result => {
+      if (!active) return;
+      setLines(result);
+      if (result.line) setValues(previous => ({ ...previous, family: result.line }));
+    }).catch(failure => { if (active) setLinesError(failure.message); });
+    return () => { active = false; };
+  }, [auditId, attempt]);
 
   function change(event) {
     const { name, value } = event.target;
@@ -32,6 +48,10 @@ export default function AuditProductForm({ onRegister, onClose, initialTerm = ''
     };
     if (!product.code || !product.description || !product.unit) {
       setError('Ingresa el SKU, la descripción y la unidad de medida.');
+      return;
+    }
+    if (!product.family) {
+      setError('Selecciona la línea del producto.');
       return;
     }
     if (product.physical_qty != null && (!Number.isFinite(product.physical_qty) || product.physical_qty < 0)) {
@@ -55,7 +75,16 @@ export default function AuditProductForm({ onRegister, onClose, initialTerm = ''
       <div className="form-grid">
         <label className="field"><span>SKU</span><input name="code" value={values.code} onChange={change} maxLength={60} autoComplete="off" required autoFocus={!looksLikeCode}/></label>
         <label className="field"><span>Descripción</span><input name="description" value={values.description} onChange={change} maxLength={250} required autoFocus={Boolean(looksLikeCode)}/></label>
-        <label className="field"><span>Familia</span><input name="family" value={values.family} onChange={change} maxLength={100}/></label>
+        <div className="field"><label htmlFor="audit-product-line"><span>Línea</span></label>
+          {lines?.line
+            ? <input id="audit-product-line" name="family" value={values.family} readOnly aria-describedby="audit-product-line-help"/>
+            : <select id="audit-product-line" name="family" value={values.family} onChange={change} required disabled={!lines || saving}>
+              <option value="">{lines ? 'Selecciona una línea' : linesError ? 'No disponible' : 'Cargando líneas…'}</option>
+              {lines?.families.map(family => <option key={family} value={family}>{family}</option>)}
+            </select>}
+          {lines?.line && <small id="audit-product-line-help">Es la línea de este inventario.</small>}
+          {linesError && <small role="alert">No se cargaron las líneas. <button type="button" className="audit-link-button" onClick={() => setAttempt(value => value + 1)}>Reintentar</button></small>}
+        </div>
         <label className="field"><span>Unidad de medida</span><input name="unit" value={values.unit} onChange={change} maxLength={20} required/></label>
         <label className="field"><span>Moneda</span><select name="currency" value={values.currency} onChange={change}><option value="PEN">PEN · Soles</option><option value="USD">USD · Dólares</option><option value="EUR">EUR · Euros</option></select></label>
         <label className="field"><span>Costo unitario (opcional)</span><input name="unit_cost" type="number" inputMode="decimal" step="any" value={values.unit_cost} onChange={change}/></label>

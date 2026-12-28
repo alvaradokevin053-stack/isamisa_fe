@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Download, Eye, FileText, History, Layers, Paperclip, Search } from 'lucide-react';
 import { api, apiUrl } from './api';
 import { downloadAuditReconciliation } from './auditExcel';
-import { createAuditPdf, formatAuditDate, isClosedAudit, loadAuditDocuments } from './auditReport';
+import { auditEventDetails, createAuditPdf, formatAuditDate, isClosedAudit, loadAuditDocuments } from './auditReport';
 import PlanGeneral from './PlanGeneral';
 import { createPlanPdf, fileBase, scopeLabel } from './planExport';
 
@@ -134,7 +134,7 @@ function AuditHistoryDetail({ audit, warehouse, subwarehouse, onBack }) {
       </section>
       <section className="audit-history-section"><h3>Trazabilidad</h3>
         {documents.events.length ? <div className="audit-event-list">{documents.events.map(event => <div key={event.id}>
-          <span className="audit-event-dot"/><div><b>{event.action.replaceAll('_', ' ')}</b><p>{event.details}</p>
+          <span className="audit-event-dot"/><div><b>{event.action.replaceAll('_', ' ')}</b><p>{auditEventDetails(event.details)}</p>
             <small>{event.actor || audit.responsible} · {formatAuditDate(event.created_at)}</small></div>
         </div>)}</div> : <p className="muted">No hay eventos registrados.</p>}
       </section>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ClipboardCheck, Clock, Layers, Play, Plus } from 'lucide-react';
+import { Lock, Clock, Layers, Play, Plus } from 'lucide-react';
 import { api } from './api';
 
 // Estados de una línea del plan, en el orden en que se leen en la leyenda.
@@ -95,8 +95,8 @@ export function PlanLineBanner({ audit, canSupervise, onOpenPlan, onStarted, set
   let note = null;
   let action = null;
   if (plan.status === 'EVALUACION') {
-    note = 'Todas las líneas están resueltas: falta la evaluación del almacén y el cierre del plan.';
-    action = <button type="button" className="primary" onClick={() => onOpenPlan(plan.id)}><ClipboardCheck size={16}/> Ir a la evaluación final</button>;
+    note = 'Todas las líneas están resueltas: falta cerrar el plan.';
+    action = <button type="button" className="primary" onClick={() => onOpenPlan(plan.id)}><Lock size={16}/> Ir a cerrar el plan</button>;
   } else if (plan.status === 'ABIERTO' && closed) {
     if (!pending.length) note = others.length ? `No quedan líneas por iniciar; ${familyList(others)} sigue en conteo.` : null;
     else if (plan.expired) note = 'Plazo vencido: ya no se inician líneas nuevas.';

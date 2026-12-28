@@ -52,7 +52,7 @@ export function SkuTable({ view, onFilter, activeSku = '', rules }) {
             <th scope="col" className="ii-num">#</th>
             <th scope="col">SKU</th>
             <th scope="col">Descripción</th>
-            <th scope="col">Familia</th>
+            <th scope="col">Línea</th>
             <th scope="col">Tipo</th>
             <th scope="col">Desviación valorizada</th>
             <th scope="col" className="ii-num">% acum.</th>

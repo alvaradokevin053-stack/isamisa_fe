@@ -41,7 +41,7 @@ export async function buildReport(data, applied, warehouses) {
   const counted = Number(data.counted_lines || 0);
 
   const cards = [
-    { label: 'Líneas contadas', value: units(counted), tone: 'brand', foot: unvalued ? `${units(unvalued)} sin costo registrado` : 'Todas con costo registrado' },
+    { label: 'Registros contados', value: units(counted), tone: 'brand', foot: unvalued ? `${units(unvalued)} sin costo registrado` : 'Todos con costo registrado' },
     { label: 'Faltantes valorizados', value: perCurrency(valuations, 'shortage_value'), tone: 'critical', foot: 'Total del filtro' },
     { label: 'Sobrantes valorizados', value: perCurrency(valuations, 'surplus_value'), tone: 'over', foot: 'Total del filtro' },
     { label: 'Diferencia neta', value: perCurrency(valuations, 'difference_value', signedMoney), tone: 'brand',
@@ -53,12 +53,12 @@ export async function buildReport(data, applied, warehouses) {
   const mainFamilies = families.filter(row => currencyOf(row) === main.currency && Number(row.shortage_value) > 0)
     .sort((a, b) => b.shortage_value - a.shortage_value);
   const reading = [
-    `Se contaron ${units(counted)} líneas en ${applied.warehouse ? `el almacén ${scope.warehouse}` : 'todos los almacenes'}`
+    `Se contaron ${units(counted)} registros en ${applied.warehouse ? `el almacén ${scope.warehouse}` : 'todos los almacenes'}`
       + ` (${scope.period.toLocaleLowerCase('es-PE')}).`,
     `Faltantes por ${currencyMoney(main.shortage_value, main.currency)} y sobrantes por ${currencyMoney(main.surplus_value, main.currency)}:`
       + ` diferencia neta de ${signedMoney(main.difference_value, main.currency)}.`,
     mainFamilies[0] && main.shortage_value > 0
-      ? `La familia ${mainFamilies[0].family} concentra el ${percentage(mainFamilies[0].shortage_value / main.shortage_value * 100)} del faltante.` : '',
+      ? `La línea ${mainFamilies[0].family} concentra el ${percentage(mainFamilies[0].shortage_value / main.shortage_value * 100)} del faltante.` : '',
     mainShort[0] ? `El mayor faltante es ${mainShort[0].code} · ${mainShort[0].description} (${currencyMoney(mainShort[0].value, main.currency)}).` : '',
     many ? `También hay diferencias en ${codes.slice(1).join(', ')}: se muestran por separado.` : '',
   ].filter(Boolean).join(' ');
@@ -75,10 +75,10 @@ export async function buildReport(data, applied, warehouses) {
       title: `${top.code} explica el ${percentage(share)} del faltante${many ? ` en ${valuation.currency}` : ''}`,
       detail: `${top.description}: ${units(top.units)} unidades por ${currencyMoney(top.value, valuation.currency)}. Priorizar reconteo y causa.` });
   }
-  if (unvalued) alerts.push({ tone: 'warning', level: 'Media', title: `${units(unvalued)} líneas sin costo`,
+  if (unvalued) alerts.push({ tone: 'warning', level: 'Media', title: `${units(unvalued)} registros sin costo`,
     detail: 'No suman en la valorización: revisa los costos en la base de stock vigente.' });
   if (failures.length) alerts.push({ tone: 'warning', level: 'Media', title: `${failures.length} ${failures.length === 1 ? "producto" : "productos"} con falla de fábrica`,
-    detail: failures.slice(0, 3).map(item => `${item.code} (${units(item.lines)} líneas)`).join(' · ') });
+    detail: failures.slice(0, 3).map(item => `${item.code} (${units(item.lines)} registros)`).join(' · ') });
 
   const charts = await Promise.all(reportCharts(data, codes).map(async chart => ({
     title: chart.title, subtitle: chart.subtitle, half: chart.half,
@@ -93,11 +93,11 @@ export async function buildReport(data, applied, warehouses) {
     period: scope.period, subtitle: `${scope.warehouse} · ${scope.period}`,
     cards, reading, alerts, charts,
     tables: [
-      { title: 'Productos con mayor faltante', head: withCurrency(['Código', 'Descripción', 'Familia', 'Unidades', 'Valor'], 3), body: shortages.map(itemRow) },
-      { title: 'Productos con mayor sobrante', head: withCurrency(['Código', 'Descripción', 'Familia', 'Unidades', 'Valor'], 3), body: surpluses.map(itemRow) },
-      { title: 'Resumen por familia', head: withCurrency(['Familia', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor'], 1),
+      { title: 'Productos con mayor faltante', head: withCurrency(['Código', 'Descripción', 'Línea', 'Unidades', 'Valor'], 3), body: shortages.map(itemRow) },
+      { title: 'Productos con mayor sobrante', head: withCurrency(['Código', 'Descripción', 'Línea', 'Unidades', 'Valor'], 3), body: surpluses.map(itemRow) },
+      { title: 'Resumen por línea', head: withCurrency(['Línea', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor'], 1),
         body: families.map(row => [row.family, ...(many ? [currencyOf(row)] : []), units(row.shortage_units), amount(row.shortage_value), units(row.surplus_units), amount(row.surplus_value)]) },
-      ...(failures.length ? [{ title: 'Fallas de fábrica', head: withCurrency(['Código', 'Descripción', 'Familia', 'Líneas', 'Valor'], 3),
+      ...(failures.length ? [{ title: 'Fallas de fábrica', head: withCurrency(['Código', 'Descripción', 'Línea', 'Registros', 'Valor'], 3),
         body: failures.map(item => [item.code, item.description, item.family, ...(many ? [currencyOf(item)] : []), units(item.lines), amount(item.value)]) }] : []),
       { title: 'Alcance del reporte', head: ['Filtro', 'Selección'], body: [['Almacén', scope.warehouse], ['Periodo', scope.period], ['Monedas', codes.join(', ')]] },
     ].filter(table => table.body.length),
@@ -108,14 +108,14 @@ export async function exportExcel(data, applied, warehouses) {
   const { exportWorkbook } = await import('./dashboardExport');
   const scope = scopeOf(applied, warehouses);
   const item = item => [item.code, item.description, item.family, currencyOf(item), Number(item.units) || 0, Number(item.value) || 0];
-  const head = ['Código', 'Descripción', 'Familia', 'Moneda', 'Unidades', 'Valor'];
+  const head = ['Código', 'Descripción', 'Línea', 'Moneda', 'Unidades', 'Valor'];
   await exportWorkbook('ISAMISA_Diferencias_valorizadas', [['Almacén', scope.warehouse], ['Periodo', scope.period], ['Emitido', new Date().toLocaleString('es-PE')]], [
-    ['Resumen por moneda', [['Moneda', 'Líneas contadas', 'Valor sistema', 'Valor físico', 'Faltante valor', 'Sobrante valor', 'Diferencia neta'],
+    ['Resumen por moneda', [['Moneda', 'Registros contados', 'Valor sistema', 'Valor físico', 'Faltante valor', 'Sobrante valor', 'Diferencia neta'],
       ...currenciesOf(data).map(row => [row.currency, row.counted_lines, row.system_value, row.physical_value, row.shortage_value, row.surplus_value, row.difference_value])]],
     ['Faltantes', [head, ...(data.top_shortages || []).map(item)]],
     ['Sobrantes', [head, ...(data.top_surpluses || []).map(item)]],
-    ['Familias', [['Familia', 'Moneda', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor'],
+    ['Líneas', [['Línea', 'Moneda', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor'],
       ...(data.family_summary || []).map(row => [row.family, currencyOf(row), row.shortage_units, row.shortage_value, row.surplus_units, row.surplus_value])]],
-    ['Fallas de fábrica', [['Código', 'Descripción', 'Familia', 'Moneda', 'Líneas', 'Valor'], ...(data.factory_failures || []).map(row => [row.code, row.description, row.family, currencyOf(row), row.lines, row.value])]],
+    ['Fallas de fábrica', [['Código', 'Descripción', 'Línea', 'Moneda', 'Registros', 'Valor'], ...(data.factory_failures || []).map(row => [row.code, row.description, row.family, currencyOf(row), row.lines, row.value])]],
   ]);
 }

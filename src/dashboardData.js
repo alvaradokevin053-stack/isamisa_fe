@@ -91,12 +91,12 @@ const capitalize = text => text ? text[0].toUpperCase() + text.slice(1) : '';
 
 // ---------- Dominio ----------
 
-const statusLabels = { EN_PROCESO: 'En proceso', EVALUACION: 'Evaluación', CONCILIACION: 'Conciliación', CIERRE: 'En cierre',
+const statusLabels = { EN_PROCESO: 'En proceso', CONCILIACION: 'Conciliación', CIERRE: 'En cierre',
   CERRADO: 'Cerrada', CERRADA: 'Cerrada', PROGRAMADA: 'Programada' };
 export const auditStatus = status => statusLabels[status] || status || DASH;
 export const closed = status => status === 'CERRADO' || status === 'CERRADA';
-export const OPEN_STATUSES = ['EN_PROCESO', 'EVALUACION', 'CONCILIACION', 'CIERRE'];
-const stageLabels = { EN_PROCESO: 'Conteo', EVALUACION: 'Evaluación', CONCILIACION: 'Conciliación', CIERRE: 'Cierre' };
+export const OPEN_STATUSES = ['EN_PROCESO', 'CONCILIACION', 'CIERRE'];
+const stageLabels = { EN_PROCESO: 'Conteo', CONCILIACION: 'Conciliación', CIERRE: 'Cierre' };
 export function stageOf(status) {
   const index = OPEN_STATUSES.indexOf(status);
   return index < 0 ? null : { stage: index + 1, label: stageLabels[status] };
@@ -159,9 +159,9 @@ export function storeRules(rules) {
 export const emptyFilters = { warehouse_id: '', subwarehouse_id: '', period: '', period_from: '', period_to: '', start: '', end: '',
   audit_id: '', category: '', family: '', sku: '', responsible: '', status: '', outcome: '' };
 export const filterLabels = { warehouse_id: 'Ubicación', subwarehouse_id: 'Subalmacén', period: 'Periodo', period_from: 'Periodo desde',
-  period_to: 'Periodo hasta', start: 'Desde', end: 'Hasta', audit_id: 'Auditoría', category: 'Categoría', family: 'Familia',
+  period_to: 'Periodo hasta', start: 'Desde', end: 'Hasta', audit_id: 'Auditoría', category: 'Categoría', family: 'Línea',
   sku: 'Código SKU', responsible: 'Auditor', status: 'Estado', outcome: 'Resultado' };
-export const outcomeLabels = { exact: 'Exactas', short: 'Faltantes', over: 'Excedentes', pending: 'Pendientes' };
+export const outcomeLabels = { exact: 'Exactos', short: 'Faltantes', over: 'Excedentes', pending: 'Pendientes' };
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];

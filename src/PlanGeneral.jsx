@@ -24,7 +24,7 @@ function scopeNote({ plan, scope }) {
   const lines = count => count === 1 ? '1 línea' : `${count} líneas`;
   if (scope.complete) return 'Todas las líneas con stock están cerradas: este es el inventario general de la ubicación.';
   if (plan.status === 'ANULADO') return `Plan anulado: el resultado incluye solo ${lines(scope.lines_closed)} que llegaron a cerrarse.`;
-  // En evaluación o cerrado ya no quedan líneas por contar: las que faltan quedaron fuera.
+  // Por cerrar o cerrado ya no quedan líneas por contar: las que faltan quedaron fuera.
   if (['EVALUACION', 'CERRADO_PARCIAL', 'CERRADO'].includes(plan.status) || plan.expired) {
     return `Cierre parcial: ${lines(missing)} ${missing === 1 ? 'quedó' : 'quedaron'} sin contar. El resultado incluye solo las líneas cerradas.`;
   }

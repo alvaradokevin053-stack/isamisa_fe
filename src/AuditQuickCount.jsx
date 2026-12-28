@@ -78,7 +78,7 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
   async function saveAndContinue() {
     if (saving) return;
     if (form.reason === 'OTROS' && !form.other.trim()) {
-      setError('Especifica el motivo seleccionado como OTROS.');
+      setError('Especifica el motivo seleccionado como «Otros».');
       return;
     }
     const savedReason = form.reason === 'OTROS' ? `OTROS: ${form.other.trim()}` : form.reason || automaticReason(form.qty, line.system_qty);
@@ -105,7 +105,7 @@ function QuickCountCard({ line, draft, onDraftChange, countLine, setError, reaso
         <div className="aq-product-text">
           <b>{line.snapshot_code}</b>
           <span>{line.snapshot_description}</span>
-          <small className="audit-product-family"><Layers size={11}/>{line.snapshot_family || 'Sin familia'} · {line.snapshot_unit}</small>
+          <small className="audit-product-family"><Layers size={11}/>{line.snapshot_family || 'Sin línea'} · {line.snapshot_unit}</small>
           <div className="aq-badges">
             {Number(line.system_qty) === 0 && <em className="audit-zero-badge">Sin stock en sistema</em>}
             {savedQty != null && !unsaved && <em className="aq-saved"><Check size={12}/> Guardado</em>}

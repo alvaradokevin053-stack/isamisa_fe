@@ -1,11 +1,11 @@
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { auditStatus, integer, percentage, plural } from './dashboardData';
+import { auditStatus, integer, OPEN_STATUSES, percentage, plural } from './dashboardData';
 import { ToneLabel } from './dashboardUi';
 
 // Auditorías abiertas: etapa, avance, días abiertas y días sin actividad.
 const LIMIT = 8;
-const STEPS = [1, 2, 3, 4];
+const STEPS = OPEN_STATUSES.map((_, index) => index + 1);
 const days = count => plural(count, 'día', 'días');
 
 function activity({ idleDays, stale }) {
@@ -18,7 +18,7 @@ function activity({ idleDays, stale }) {
 
 function stageText({ stage, stageLabel, progress, status }) {
   if (!stage) return auditStatus(status);
-  const text = `Etapa ${stage} de 4 · ${stageLabel}`;
+  const text = `Etapa ${stage} de ${OPEN_STATUSES.length} · ${stageLabel}`;
   return stage === 1 && progress != null ? `${text} al ${percentage(progress)}` : text;
 }
 

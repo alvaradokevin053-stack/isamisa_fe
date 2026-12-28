@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Download, ExternalLink, X } from 'lucide-react';
-import { auditStatus, closed, defaults, integer, money, monetaryList, monthLabel, percentage, plural, pp, stageOf } from './dashboardData';
+import { auditStatus, closed, defaults, integer, money, monetaryList, monthLabel, OPEN_STATUSES, percentage, plural, pp, stageOf } from './dashboardData';
 import { eriTone, toneLabel } from './dashboardTheme';
 import { ToneIcon, ToneLabel } from './dashboardUi';
 
@@ -39,8 +39,8 @@ export function matrixColumns(scope, currency) {
     { key:'prior', label:'ERI anterior', numeric:true, value:row => row.previous?.eri, format:value => percentage(value) },
     metric('ERI', 'eri', value => percentage(value)),
     { key:'variation', label:'Variación', numeric:true, value:row => row.variation, format:value => pp(value) },
-    metric('SKU del alcance', 'sku_count'), metric('Líneas programadas', 'planned'), metric('Líneas contadas', 'counted'),
-    metric('Líneas exactas', 'exact'), metric('Líneas con diferencia', 'differences'),
+    metric('SKU del alcance', 'sku_count'), metric('Registros programados', 'planned'), metric('Registros contados', 'counted'),
+    metric('Registros exactos', 'exact'), metric('Registros con diferencia', 'differences'),
     ...moneyColumns.map(([key, label]) => monetary(key, label)),
     metric('Avance', 'progress', value => percentage(value)),
     { key:'status', label:'Estado', value:row => auditStatus(row.status) },
@@ -71,7 +71,7 @@ function MatrixCell({ column, row, rules, selectLocation }) {
   if (column.key === 'eri') {
     const tone = eriTone(value, rules);
     const flagged = tone === 'critical' || tone === 'serious';
-    return <span className="ii-matrix-eri" title={value == null ? 'Sin líneas contadas' : toneLabel[tone]}>
+    return <span className="ii-matrix-eri" title={value == null ? 'Sin registros contados' : toneLabel[tone]}>
       {flagged && <ToneIcon tone={tone} size={16}/>}{label}
       {flagged && <span className="ii-sr-only"> ({toneLabel[tone].toLowerCase()})</span>}
     </span>;
@@ -253,15 +253,15 @@ export function AuditDetail({ audit, close, selectAudit, openAudit, rules = defa
   const subtitle = [audit.name, audit.date && `${preliminary ? 'iniciada el' : 'cerrada el'} ${dayLabel(audit.date)}`].filter(Boolean).join(' · ');
   const facts = [
     ['Auditor', audit.responsible || missing],
-    ['Estado', stage ? `Etapa ${stage.stage} de 4 · ${stage.label}` : auditStatus(audit.status)],
+    ['Estado', stage ? `Etapa ${stage.stage} de ${OPEN_STATUSES.length} · ${stage.label}` : auditStatus(audit.status)],
     ['Tipo de auditoría', audit.type || missing],
     ['Periodo', audit.period ? monthLabel(audit.period) : missing],
     ['ERI inicial', percentage(metrics.initial_eri)],
     previous === null && ['Cierre anterior', 'Sin cierre anterior del mismo tipo'],
     previous && ['ERI del cierre anterior', percentage(previous.eri)],
     previous && ['Variación', pp(audit.variation), audit.variation > 0 ? 'good' : audit.variation < 0 ? 'bad' : undefined],
-    ['Líneas contadas', `${integer(metrics.counted)} de ${integer(metrics.planned)}`],
-    ['Líneas con diferencia', integer(metrics.differences)],
+    ['Registros contados', `${integer(metrics.counted)} de ${integer(metrics.planned)}`],
+    ['Registros con diferencia', integer(metrics.differences)],
     ['Desviación absoluta', monetaryList(metrics.money || [], 'absolute')],
     activity && ['Última actividad', activity],
   ].filter(Boolean);
@@ -276,7 +276,7 @@ export function AuditDetail({ audit, close, selectAudit, openAudit, rules = defa
       </header>
       <div className="ii-dialog-eri">
         <div className="ii-dialog-eri-value"><span>ERI</span><strong>{percentage(eri)}</strong></div>
-        <ToneLabel tone={eri == null ? 'info' : tone}>{eri == null ? 'Sin líneas contadas' : toneLabel[tone]}</ToneLabel>
+        <ToneLabel tone={eri == null ? 'info' : tone}>{eri == null ? 'Sin registros contados' : toneLabel[tone]}</ToneLabel>
         <span className="ii-dialog-target">Meta {rules.meta} %</span>
         {preliminary && <p className="ii-dialog-note">Resultado preliminar: la auditoría sigue en curso.</p>}
       </div>

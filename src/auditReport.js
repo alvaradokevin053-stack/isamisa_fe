@@ -25,17 +25,38 @@ async function loadAuditLogo() {
   });
 }
 
+// La clave es el código que se guarda en la base y que valida el servidor: no se cambia; solo se corrige el texto visible.
+const REASON_LABELS = {
+  FALTANTE: 'Faltante de stock',
+  SOBRANTE: 'Excedente de stock',
+  'CRUCE DE STOCK': 'Cruce de stock',
+  'INCORRECTO ALMACENAJE': 'Almacenaje incorrecto',
+  'ERROR DE RECEPCIÓN': 'Error de recepción',
+  'ERROR DE DESPACHO': 'Error de despacho',
+  'ERROR DE TRANSFERENCIA': 'Error de transferencia',
+  'ERROR DE REGISTRO': 'Error de registro',
+  'PRODUCTO DETERIORADO': 'Producto deteriorado',
+  'FALLA DE FABRICA': 'Falla de fábrica',
+  'FALLA DE FÁBRICA': 'Falla de fábrica',
+  VENCIDO: 'Producto vencido',
+  'ERROR SISTEMA': 'Error del sistema',
+  OTROS: 'Otros'
+};
+
 export function reconciliationReasonLabel(reason) {
-  if (!reason) return 'Sin clasificación';
-  if (reason.startsWith('OTROS:')) return `Otros: ${reason.slice(6).trim()}`;
-  return ({
-    FALTANTE: 'Faltante de stock',
-    SOBRANTE: 'Excedente de stock',
-    'CRUCE DE STOCK': 'Cruce de stock',
-    'FALLA DE FABRICA': 'Falla de fábrica'
-  })[reason] || reason;
+  const text = String(reason ?? '').trim();
+  if (!text) return 'Sin clasificación';
+  if (text.startsWith('OTROS:')) return `Otros: ${text.slice(6).trim()}`;
+  return REASON_LABELS[text.toUpperCase()] || text;
 }
 
+// La trazabilidad guarda el código del motivo dentro del detalle; aquí se muestra con su texto corregido.
+export function auditEventDetails(details) {
+  const label = code => code.trim() ? reconciliationReasonLabel(code) : 'ninguno';
+  return String(details ?? '')
+    .replace(/; motivo (.*?); conformidad (?=sí|no)/, (_, reason) => `; motivo ${label(reason)}; conformidad `)
+    .replace(/: resultado (.*?) → (.*?); condición /, (_, before, after) => `: resultado ${label(before)} → ${label(after)}; condición `);
+}
 
 export function isClosedAudit(audit) {
   return audit?.status === 'CERRADO' || audit?.status === 'CERRADA';
@@ -61,7 +82,7 @@ export async function loadAuditDocuments(auditId) {
     api(`/api/audits/${auditId}/history`),
     api('/api/audit-evidence')
   ]);
-  const evaluation = evaluations.find(item => Number(item.audit_id) === Number(auditId));
+  const evaluation = evaluations.find(item => Number(item.audit_id) === Number(auditId) && item.status === 'FINALIZADA');
   const linkedFindings = findings.filter(item => Number(item.audit_id) === Number(auditId)
     || (evaluation && Number(item.evaluation_id) === Number(evaluation.id)));
   const findingIds = new Set(linkedFindings.map(item => Number(item.id)));
@@ -130,6 +151,7 @@ export async function createAuditPdf(audit, warehouse, subwarehouse, documents) 
     ['Tipo', audit.audit_type || 'GENERAL'],
     ['Responsable', audit.responsible],
     ['Cierre', formatAuditDate(summary.closed_at || audit.closed_at)],
+    ['Evaluación de almacén', evaluation ? `${Number(evaluation.score_percent || 0).toFixed(1)}%` : 'Pendiente'],
     ['Observaciones', reportValue(audit.observations)]
   ], 44, {columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'}}});
   y += 6;
@@ -164,24 +186,28 @@ export async function createAuditPdf(audit, warehouse, subwarehouse, documents) 
   }
   addTable(['Resultado clasificado', 'Productos'], [...reasonCounts.entries()].map(row => row), y + 9);
 
-  doc.addPage('a4', 'portrait');
-  addSectionTitle('EVALUACIÓN DE ALMACENES');
-  const scoreRows = (evaluation?.scores || []).map(item => [
-    reportValue(item.criterion),
-    reportValue(item.item),
-    `${reportValue(item.score)} / ${reportValue(item.max || 5)}`
-  ]);
-  let evaluationY = addTable(
-    ['Criterio', 'Punto evaluado', 'Puntaje'],
-    scoreRows,
-    44,
-    {styles:{fontSize:7.5}, columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'},2:{cellWidth:24}}}
-  );
-  evaluationY += 7;
-  addTable(['Resultado de evaluación', 'Detalle'], [
-    ['Puntaje total', evaluation ? `${Number(evaluation.score_percent || 0).toFixed(1)}%` : 'Sin evaluación registrada'],
-    ['Observaciones', reportValue(evaluation?.observations)]
-  ], evaluationY, {columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'}}});
+  // La evaluación se hace con el inventario ya cerrado: el informe la incluye cuando está finalizada.
+  if (evaluation) {
+    doc.addPage('a4', 'portrait');
+    addSectionTitle('EVALUACIÓN DE ALMACENES');
+    const scoreRows = evaluation.scores.map(item => [
+      reportValue(item.criterion),
+      reportValue(item.item),
+      `${reportValue(item.score)} / ${reportValue(item.max || 5)}`
+    ]);
+    let evaluationY = addTable(
+      ['Criterio', 'Punto evaluado', 'Puntaje'],
+      scoreRows,
+      44,
+      {styles:{fontSize:7.5}, columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'},2:{cellWidth:24}}}
+    );
+    evaluationY += 7;
+    addTable(['Resultado de evaluación', 'Detalle'], [
+      ['Evaluador', reportValue(evaluation.auditor)],
+      ['Puntaje total', `${Number(evaluation.score_percent || 0).toFixed(1)}%`],
+      ['Observaciones', reportValue(evaluation.observations)]
+    ], evaluationY, {columnStyles:{0:{cellWidth:43},1:{cellWidth:'auto'}}});
+  }
 
   doc.addPage('a4', 'landscape');
   addSectionTitle('DETALLE DEL CONTEO FÍSICO');
@@ -218,6 +244,25 @@ export async function createAuditPdf(audit, warehouse, subwarehouse, documents) 
     }
   );
 
+  const verifiedLines = sortedLines.filter(line => line.first_count_qty != null);
+  if (verifiedLines.length) {
+    doc.addPage('a4', 'landscape');
+    addSectionTitle('SEGUNDO CONTEO DE DIFERENCIAS');
+    addTable(
+      ['Código', 'Descripción', 'Ubicación', 'U.M.', 'Sistema', 'Primer conteo', 'Segundo conteo', 'Diferencia del segundo', 'Resultado'],
+      verifiedLines.map(line => {
+        const difference = Number((Number(line.second_count_qty) - Number(line.system_qty)).toFixed(6));
+        return [
+          reportValue(line.snapshot_code), reportValue(line.snapshot_description), reportValue(line.location_code), reportValue(line.snapshot_unit),
+          reportQuantity(line.system_qty), reportQuantity(line.first_count_qty), reportQuantity(line.second_count_qty), reportQuantity(difference),
+          !difference ? 'Cuadra con el sistema' : line.second_count_qty === line.first_count_qty ? 'Confirma la diferencia' : 'Cambia la cantidad'
+        ];
+      }),
+      44,
+      {styles:{fontSize:7.5}, columnStyles:{0:{cellWidth:24},1:{cellWidth:'auto'},2:{cellWidth:28},3:{cellWidth:14},4:{cellWidth:20},5:{cellWidth:24},6:{cellWidth:26},7:{cellWidth:28},8:{cellWidth:38}}}
+    );
+  }
+
   doc.addPage('a4', 'portrait');
   addSectionTitle('EVIDENCIAS Y TRAZABILIDAD');
   let traceY = addTable(
@@ -238,7 +283,7 @@ export async function createAuditPdf(audit, warehouse, subwarehouse, documents) 
       formatAuditDate(item.created_at),
       reportValue(item.actor || audit.responsible),
       reportValue(item.action),
-      reportValue(item.details)
+      reportValue(auditEventDetails(item.details))
     ]),
     traceY,
     {styles:{fontSize:7}, columnStyles:{0:{cellWidth:35},1:{cellWidth:30},2:{cellWidth:34},3:{cellWidth:'auto'}}}

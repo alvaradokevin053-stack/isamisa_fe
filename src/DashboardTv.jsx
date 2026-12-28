@@ -54,11 +54,11 @@ function TvKpis({ view, rules }) {
 
     <article className="ii-tv-kpi">
       <h2>Resultado del conteo</h2>
-      <p>{integer(counts.counted)}<small>líneas</small></p>
+      <p>{integer(counts.counted)}<small>registros</small></p>
       <Parts label="Resultado del conteo" parts={[{ key: 'exact', value: counts.exact, color: tvColors.exact },
         { key: 'short', value: counts.short, color: tvColors.short }, { key: 'over', value: counts.over, color: tvColors.over }]}/>
       <footer className="ii-tv-keys">
-        <TvKey color={tvColors.exact}>{integer(counts.exact)} exactas</TvKey>
+        <TvKey color={tvColors.exact}>{integer(counts.exact)} exactos</TvKey>
         <TvKey color={tvColors.short}>{plural(counts.short, 'faltante', 'faltantes')}</TvKey>
         <TvKey color={tvColors.over}>{plural(counts.over, 'excedente', 'excedentes')}</TvKey>
       </footer>
@@ -68,7 +68,7 @@ function TvKpis({ view, rules }) {
       <h2>Avance del conteo</h2>
       <p>{share(counts.progress)}</p>
       <Meter value={counts.progress} label="Avance del conteo"/>
-      <footer><span className="ii-tv-muted">{integer(counts.counted)} de {integer(counts.planned)} líneas</span></footer>
+      <footer><span className="ii-tv-muted">{integer(counts.counted)} de {integer(counts.planned)} registros</span></footer>
     </article>
 
     <article className="ii-tv-kpi">
@@ -76,7 +76,7 @@ function TvKpis({ view, rules }) {
       <p data-tone={totals.short > 0 ? 'bad' : undefined}>{compactMoney(totals.short, cur)}</p>
       <footer>
         <TvDelta value={kpis.short.change} better="down" text={`${signedPercent(kpis.short.change).replace(/^[+−]/, '')} vs anterior`}/>
-        <span className="ii-tv-muted">{plural(counts.short, 'línea', 'líneas')}</span>
+        <span className="ii-tv-muted">{plural(counts.short, 'registro', 'registros')}</span>
       </footer>
     </article>
 
@@ -85,7 +85,7 @@ function TvKpis({ view, rules }) {
       <p>{compactMoney(totals.over, cur)}</p>
       <footer>
         <TvDelta value={kpis.over.change} better="down" text={`${signedPercent(kpis.over.change).replace(/^[+−]/, '')} vs anterior`}/>
-        <span className="ii-tv-muted">{plural(counts.over, 'línea', 'líneas')}</span>
+        <span className="ii-tv-muted">{plural(counts.over, 'registro', 'registros')}</span>
       </footer>
     </article>
 

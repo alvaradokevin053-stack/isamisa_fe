@@ -220,14 +220,14 @@ function PickingForm({ id, ctx, onBack }) {
 
     <Section title="Tabla de preparación" icon={ClipboardList} subtitle={`Stock: ${data.stock_base_name || 'base actual'} (${data.stock_base_at ? dateTime(data.stock_base_at) : 'sin base de stock'})`}>
       <div className="rq-toolbar">
-        <div className="product-search"><Search size={16}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar código, descripción, familia o ubicación"/></div>
+        <div className="product-search"><Search size={16}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar código, descripción, línea o ubicación"/></div>
         <Segmented label="Filtrar líneas" value={filter} onChange={setFilter}
           options={[['TODOS', 'Todas', counts.TODOS], ...Object.entries(LINE_STATE).map(([key, value]) => [key, value.label, counts[key]])]}/>
       </div>
       {narrow ? <div className="rq-line-cards">{visible.map(line => <LineCard key={line.id} line={line} editable={editable} change={change} highlight={highlight === line.id}
         meta={meta} header={header} pickingId={data.id} fail={fail} onEvidence={load}/>)}</div>
         : <div className="table-wrap rq-table rq-sticky rq-picking-table"><table>
-          <thead><tr><th>Ítem</th><th>Línea / familia</th><th>Código / producto</th><th>UM</th><th>Ubicación</th><th>Stock sist. / disp.</th><th>Lote / venc.</th>
+          <thead><tr><th>Ítem</th><th>Categoría / línea</th><th>Código / producto</th><th>UM</th><th>Ubicación</th><th>Stock sist. / disp.</th><th>Lote / venc.</th>
             <th>Solicitado</th><th>Preparado</th><th>Saldo</th><th>Conforme</th><th>Motivo diferencia</th><th>Observación</th><th>Evid.</th><th>Estado</th></tr></thead>
           <tbody>{visible.map(line => <LineRow key={line.id} line={line} editable={editable} change={change} highlight={highlight === line.id}
             meta={meta} header={header} pickingId={data.id} fail={fail} onEvidence={load}/>)}
@@ -301,7 +301,7 @@ function LineRow({ line, editable, change, highlight, meta, header, pickingId, f
   const lots = [...new Set(line.locations.map(loc => loc.lot).filter(Boolean))];
   return <tr id={`rq-line-${line.id}`} className={`rq-state-${line.state.toLowerCase()}${highlight ? ' rq-highlight' : ''}`}>
     <td data-label="Ítem"><b>{line.item}</b><small>{line.line_ref !== String(line.item) ? line.line_ref : ''}</small></td>
-    <td data-label="Línea / familia">{nd(line.product_line)}<small>{nd(line.family)}</small></td>
+    <td data-label="Categoría / línea">{nd(line.product_line)}<small>{nd(line.family)}</small></td>
     <td data-label="Código / producto"><b>{line.code}</b><small>{line.description}</small>{line.master_mismatch && <small className="rq-warn-text">{line.master_mismatch}</small>}
       {line.pending_code && <small>Pendiente {line.pending_code}</small>}</td>
     <td data-label="UM">{line.unit}</td>

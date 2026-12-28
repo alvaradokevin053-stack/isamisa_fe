@@ -199,7 +199,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       params.set('expected_version', preview.next_version);
       try {
         const result = await uploadFile(`/api/stock-imports?${params}`, file);
-        setNotice(`Base cargada para ${result.warehouse}. Se registraron ${number.format(result.added)} líneas.`);
+        setNotice(`Base cargada para ${result.warehouse}. Se registraron ${number.format(result.added)} líneas.${result.kept_count ? ` Se mantuvo la línea corregida en inventario de ${number.format(result.kept_count)} SKU.` : ''}`);
         setImportedId(result.import_id);
         setPreview(null);
         setFile(null);
@@ -312,6 +312,11 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
             <ul className="stock-preview-errors">{preview.errors.map((item, index) => <li key={index}>{item}</li>)}</ul>
             {preview.error_count > preview.errors.length && <p className="muted">Se muestran los primeros {preview.errors.length} errores.</p>}
           </> : <p>{preview.current_base ? `La versión v${preview.current_base.version} pasará al historial. ` : ''}La versión v{preview.next_version} quedará vigente.</p>}
+          {preview.kept_count > 0 && <details className="stock-preview-kept">
+            <summary>{number.format(preview.kept_count)} SKU {preview.kept_count === 1 ? 'mantiene su línea corregida' : 'mantienen su línea corregida'} en inventario; no se usa la del archivo</summary>
+            <ul>{preview.kept_families.map(item => <li key={item.code}><b>{item.code}</b> Archivo: {item.file_family || 'sin línea'} → se mantiene <b>{item.family}</b></li>)}</ul>
+            {preview.kept_count > preview.kept_families.length && <p className="muted">Se muestran los primeros {preview.kept_families.length}.</p>}
+          </details>}
           <button type="button" className="primary" disabled={busy || preview.error_count > 0} onClick={confirmImport}><CheckCircle2 size={16}/> Confirmar carga</button>
         </section>}
       </section>}

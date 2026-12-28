@@ -1,52 +1,48 @@
-import React from 'react';
-import { warehouseAuditCriteria } from './auditCriteria';
+import React, { useMemo } from 'react';
 
-export const scoreLabels = ['', 'Malo', 'Deficiente', 'Regular', 'Bueno', 'Excelente'];
+export const SCORE_LABELS = ['', 'Malo', 'Deficiente', 'Regular', 'Bueno', 'Excelente'];
+export const LOW_SCORE = 2;  // «Malo» o «Deficiente»: puntos por mejorar
 
-export const initialScores = () => warehouseAuditCriteria.flatMap((group, groupIndex) =>
-  group.items.map((item, itemIndex) => ({
-    criterion: group.name,
-    item,
-    score: 3,
-    max: 5,
-    key: `${groupIndex}-${itemIndex}`
-  }))
-);
+export const isRated = row => row.score != null;
 
+// Solo cuenta lo ya calificado: un criterio sin calificar no suma ni resta.
 export function scorePercent(scores) {
-  const maximum = scores.reduce((total, item) => total + Number(item.max || 5), 0);
-  return maximum ? scores.reduce((total, item) => total + Number(item.score || 0), 0) / maximum * 100 : 0;
+  const rated = scores.filter(isRated);
+  const maximum = rated.reduce((total, row) => total + Number(row.max || 5), 0);
+  return maximum ? rated.reduce((total, row) => total + Number(row.score), 0) / maximum * 100 : 0;
 }
 
-// Criterio de identificación con etiquetas: ahí se muestra lo que se etiquetó durante el conteo.
-export const labelCriterionKey = (() => {
-  for (const [groupIndex, group] of warehouseAuditCriteria.entries()) {
-    const itemIndex = group.items.findIndex(item => /etiqueta/i.test(item));
-    if (itemIndex !== -1) return `${groupIndex}-${itemIndex}`;
-  }
-  return null;
-})();
+export const scoreLabel = percent => SCORE_LABELS[Math.min(5, Math.max(1, Math.round(percent / 20)))];
 
-// Criterios de la evaluación de almacenes con su escala de 1 a 5. `name` hace únicos los grupos de radios.
-// `evidence` agrega, por criterio, un dato del conteo que ayuda a calificarlo.
-export default function AuditEvaluationCriteria({ scores, setScores, name, disabled = false, evidence = {} }) {
+function groupScores(scores) {
+  const groups = new Map();
+  for (const row of scores) {
+    if (!groups.has(row.criterion)) groups.set(row.criterion, []);
+    groups.get(row.criterion).push(row);
+  }
+  return [...groups];
+}
+
+// Criterios con los que se inició la evaluación, con su escala de 1 a 5. `missing` resalta lo que falta calificar.
+export default function AuditEvaluationCriteria({ scores, onScore, name, disabled = false, missing = false }) {
+  const groups = useMemo(() => groupScores(scores), [scores]);
   return <div className="audit-criteria-grid">
-    {warehouseAuditCriteria.map((group, groupIndex) => {
-      const groupScores = scores.filter(score => score.key.startsWith(`${groupIndex}-`));
-      const groupPct = scorePercent(groupScores);
-      return <section className="audit-criterion-card" key={group.name}>
-        <h4><span className="audit-criterion-index">{groupIndex + 1}</span><span className="audit-criterion-name">{group.name}</span><span className="audit-criterion-pct">{groupPct.toFixed(0)}%</span></h4>
-        {group.items.map((item, itemIndex) => {
-          const key = `${groupIndex}-${itemIndex}`;
-          const value = scores.find(score => score.key === key)?.score ?? 3;
-          return <div className="audit-score-row" key={key}><span id={`criterion-${name}-${key}`}>{item}
-            {evidence[key] && <small className="audit-criterion-evidence">{evidence[key]}</small>}</span>
-            <div className="audit-score-scale" role="radiogroup" aria-labelledby={`criterion-${name}-${key}`}>
-              {[1, 2, 3, 4, 5].map(score => <label key={score} className={value === score ? 'selected' : ''} data-score={score} title={`${score} · ${scoreLabels[score]}`}>
-                <input type="radio" name={`score-${name}-${key}`} value={score} checked={value === score} disabled={disabled} aria-label={`${score} · ${scoreLabels[score]}`}
-                  onChange={() => setScores(current => current.map(entry => entry.key === key ? { ...entry, score } : entry))}/>
+    {groups.map(([criterion, rows], index) => {
+      const rated = rows.filter(isRated).length;
+      return <section className="audit-criterion-card" key={criterion}>
+        <h4><span className="audit-criterion-index">{index + 1}</span><span className="audit-criterion-name">{criterion}</span>
+          <span className="audit-criterion-pct">{rated === rows.length ? `${scorePercent(rows).toFixed(0)}%` : `${rated} de ${rows.length}`}</span></h4>
+        {rows.map(row => {
+          const id = `criterion-${name}-${row.key}`;
+          return <div id={`${id}-row`} key={row.key}
+            className={`audit-score-row${missing && !isRated(row) ? ' is-missing' : ''}${isRated(row) && row.score <= LOW_SCORE ? ' is-low' : ''}`}>
+            <span id={id}>{row.item}</span>
+            <div className="audit-score-scale" role="radiogroup" aria-labelledby={id}>
+              {[1, 2, 3, 4, 5].map(score => <label key={score} className={row.score === score ? 'selected' : ''} title={`${score} · ${SCORE_LABELS[score]}`}>
+                <input type="radio" name={`score-${name}-${row.key}`} value={score} checked={row.score === score} disabled={disabled}
+                  aria-label={`${score} · ${SCORE_LABELS[score]}`} onChange={() => onScore(row.key, score)}/>
                 <span>{score}</span></label>)}
-              <small>{scoreLabels[value]}</small>
+              <small>{isRated(row) ? SCORE_LABELS[row.score] : 'Sin calificar'}</small>
             </div></div>;
         })}
       </section>;

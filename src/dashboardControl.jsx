@@ -141,7 +141,7 @@ const STATES = {
 function EriCell({ row, meta }) {
   const group = statusGroup(row);
   const state = STATES[group];
-  if (row.eri == null) return <span className="ii-ctl-muted">Sin líneas contadas</span>;
+  if (row.eri == null) return <span className="ii-ctl-muted">Sin registros contados</span>;
   return <div className="ii-ctl-eri" data-group={group}>
     <strong>{percentage(row.eri)}</strong>
     <EriBar value={row.eri} meta={meta} tone={group} compact/>
@@ -158,7 +158,7 @@ function DeltaCell({ row }) {
 function ProgressCell({ row }) {
   if (!row.planned) return <span className="ii-ctl-muted">—</span>;
   const value = Math.max(0, Math.min(100, row.progress ?? 0));
-  return <div className="ii-ctl-progress" title={`${integer(row.counted)} de ${integer(row.planned)} líneas contadas`}>
+  return <div className="ii-ctl-progress" title={`${integer(row.counted)} de ${integer(row.planned)} registros contados`}>
     <span className="ii-ctl-mini" aria-hidden="true"><span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }}/></span>
     <b>{share(row.progress)}</b>
   </div>;

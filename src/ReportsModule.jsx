@@ -67,14 +67,14 @@ export default function ReportsModule({ warehouses, setError }) {
       <span>{notice}</span><button type="button" className="ii-notice-close" onClick={() => setNotice('')} aria-label="Cerrar aviso"><X size={15}/></button></div></div>}
     <div className="form-grid report-filter"><label className="field"><span>Almacén</span><select value={warehouse} onChange={e => setWarehouse(e.target.value)}><option value="">Todos</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label><Field label="Periodo (YYYY-MM)" value={period} onChange={setPeriod} placeholder="2026-11"/><button className="primary" disabled={busy} onClick={run}><RefreshCw size={16} className={busy ? 'spin' : ''}/>{busy ? 'Consultando…' : 'Actualizar reporte'}</button></div>
     {data && <><div className="valuation-kpis report-kpis">
-      <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Líneas contadas</span><strong>{Number(data.counted_lines || 0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
+      <div className="value-card"><i className="kpi-icon"><ClipboardList size={18}/></i><span>Registros contados</span><strong>{Number(data.counted_lines || 0).toLocaleString('es-PE')}</strong><small>En las auditorías del filtro</small></div>
       <div className="value-card" data-tone="bad"><i className="kpi-icon"><TrendingDown size={18}/></i><span>Faltantes valorizados</span><strong className="report-money">{moneyLines(valuations, 'shortage_value')}</strong><small>Total del filtro · {biggest(data.top_shortages)}</small></div>
       <div className="value-card" data-tone="good"><i className="kpi-icon"><TrendingUp size={18}/></i><span>Sobrantes valorizados</span><strong className="report-money">{moneyLines(valuations, 'surplus_value')}</strong><small>Total del filtro · {biggest(data.top_surpluses)}</small></div>
     </div>
     <div className="report-columns">
-      <div className="report-block" data-tone="bad"><h3><TrendingDown size={16}/> Faltantes valorizados</h3><DataTable headers={['Código', 'Descripción', 'Familia', 'Unidades', 'Valor']} rows={rows(data.top_shortages || [])}/></div>
-      <div className="report-block" data-tone="good"><h3><TrendingUp size={16}/> Sobrantes valorizados</h3><DataTable headers={['Código', 'Descripción', 'Familia', 'Unidades', 'Valor']} rows={rows(data.top_surpluses || [])}/></div>
+      <div className="report-block" data-tone="bad"><h3><TrendingDown size={16}/> Faltantes valorizados</h3><DataTable headers={['Código', 'Descripción', 'Línea', 'Unidades', 'Valor']} rows={rows(data.top_shortages || [])}/></div>
+      <div className="report-block" data-tone="good"><h3><TrendingUp size={16}/> Sobrantes valorizados</h3><DataTable headers={['Código', 'Descripción', 'Línea', 'Unidades', 'Valor']} rows={rows(data.top_surpluses || [])}/></div>
     </div>
-    <div className="report-block"><h3><Layers size={16}/> Resumen por familia</h3><DataTable headers={['Familia', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor']} rows={(data.family_summary || []).map(x => [x.family, units(x.shortage_units), amount(x.shortage_value), units(x.surplus_units), amount(x.surplus_value)])}/></div></>}
+    <div className="report-block"><h3><Layers size={16}/> Resumen por línea</h3><DataTable headers={['Línea', 'Faltante unidades', 'Faltante valor', 'Sobrante unidades', 'Sobrante valor']} rows={(data.family_summary || []).map(x => [x.family, units(x.shortage_units), amount(x.shortage_value), units(x.surplus_units), amount(x.surplus_value)])}/></div></>}
   </section>;
 }

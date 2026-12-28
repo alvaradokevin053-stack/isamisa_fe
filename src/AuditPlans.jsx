@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUpDown, Ban, CalendarDays, CalendarRange, Check, CircleCheck,
-  ClipboardCheck, Clock, Gauge, History, Layers, ListOrdered, Lock, Play, Plus, RefreshCw, Repeat, RotateCcw, Save,
+  ClipboardCheck, Clock, Gauge, History, Layers, ListOrdered, Lock, Play, Plus, RefreshCw, Repeat, RotateCcw,
   Search, Timer, UserRound, Users, Warehouse, X
 } from 'lucide-react';
 import { api } from './api';
 import { SettingsDialog } from './settingsUi';
 import { ProgressMeter } from './AuditProgress';
-import AuditEvaluationCriteria, { initialScores, scoreLabels, scorePercent } from './AuditEvaluationCriteria';
 import PlanLineProgress, { PlanSegments } from './PlanLineProgress';
 import PlanGeneral from './PlanGeneral';
 
@@ -18,7 +17,7 @@ const MODALITIES = [
   { value: 'CICLICO', label: 'Cíclico continuo', icon: Repeat }
 ];
 const PLAN_STATUS = {
-  ABIERTO: 'En curso', EVALUACION: 'Evaluación final', CERRADO: 'Cerrado', CERRADO_PARCIAL: 'Cierre parcial', ANULADO: 'Anulado'
+  ABIERTO: 'En curso', EVALUACION: 'Por cerrar', CERRADO: 'Cerrado', CERRADO_PARCIAL: 'Cierre parcial', ANULADO: 'Anulado'
 };
 const LINE_STATUS = {
   PENDIENTE: 'Pendiente', EN_CONTEO: 'En conteo', CERRADA: 'Cerrada', INCONCLUSA: 'Inconclusa', NO_CONTADA: 'No contada', SIN_STOCK: 'Sin stock'
@@ -113,10 +112,10 @@ function Meter({ value, tone }) {
 }
 
 export default function AuditPlans({ tab, setTab, planId, setPlanId, draft, clearDraft, warehouses, subwarehouses,
-  audits, refresh, openAudit, setError, isAdmin, canSupervise, currentUserId }) {
+  audits, refresh, openAudit, onEvaluate, setError, isAdmin, canSupervise, currentUserId }) {
   if (tab === 'plan' && planId) {
     return <PlanDetail planId={planId} setPlanId={setPlanId} setTab={setTab} warehouses={warehouses}
-      subwarehouses={subwarehouses} audits={audits} refresh={refresh} openAudit={openAudit} setError={setError}
+      subwarehouses={subwarehouses} audits={audits} refresh={refresh} openAudit={openAudit} onEvaluate={onEvaluate} setError={setError}
       isAdmin={isAdmin} canSupervise={canSupervise} currentUserId={currentUserId}/>;
   }
   return <PlanList setTab={setTab} setPlanId={setPlanId} draft={draft} clearDraft={clearDraft} warehouses={warehouses}
@@ -174,7 +173,7 @@ function PlanList({ setTab, setPlanId, draft, clearDraft, warehouses, subwarehou
       onCreated={plan => { clearDraft(); setShowCreate(false); openPlan(plan); }}/>}
     <div className="audit-history-filters">
       <div className="audit-segmented" role="radiogroup" aria-label="Filtrar planes por estado">
-        {[['ABIERTOS', 'En curso'], ['EVALUACION', 'Evaluación final'], ['CERRADOS', 'Cerrados'], ['TODOS', 'Todos']].map(([value, label]) =>
+        {[['ABIERTOS', 'En curso'], ['EVALUACION', 'Por cerrar'], ['CERRADOS', 'Cerrados'], ['TODOS', 'Todos']].map(([value, label]) =>
           <button key={value} type="button" role="radio" aria-checked={filter === value} className={filter === value ? 'selected' : ''}
             onClick={() => setFilter(value)}>{label}<span>{counts[value]}</span></button>)}
       </div>
@@ -406,13 +405,11 @@ function PlanCreate({ draft, warehouses, subwarehouses, setError, onCreated, can
 
 // ---------- Detalle ----------
 
-function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audits, refresh, openAudit, setError, isAdmin, canSupervise, currentUserId }) {
+function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audits, refresh, openAudit, onEvaluate, setError, isAdmin, canSupervise, currentUserId }) {
   const [plan, setPlan] = useState(null);
   const [gestores, setGestores] = useState(null);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(null);
-  const [scores, setScores] = useState(initialScores);
-  const [notes, setNotes] = useState('');
   const [closeReason, setCloseReason] = useState('');
   const [showLog, setShowLog] = useState(false);
   const [lineFilter, setLineFilter] = useState('PROXIMAS');
@@ -438,13 +435,6 @@ function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audi
     api('/api/inventory-plans/gestores').then(rows => { if (live) setGestores(rows); }).catch(error => { if (live) setError(error.message); });
     return () => { live = false; };
   }, [activeKey, setError]);
-  useEffect(() => {
-    if (!plan?.evaluation) return;
-    const saved = new Map((plan.evaluation.scores || []).map(item => [item.key, item.score]));
-    setScores(initialScores().map(item => saved.has(item.key) ? { ...item, score: Number(saved.get(item.key)) } : item));
-    setNotes(plan.evaluation.observations || '');
-  }, [plan?.evaluation?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   async function act(path, body, message) {
     setBusy(true);
     try {
@@ -481,11 +471,6 @@ function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audi
     return true;
   }
 
-  async function saveEvaluation(event) {
-    event.preventDefault();
-    await act('/evaluation', { scores, observations: notes, auditor: plan.responsible }, 'Evaluación del almacén guardada.');
-  }
-
   async function closePlan() {
     const result = await act('/close', { reason: closeReason }, data => data.next_plan
       ? `Plan cerrado. Se abrió el ciclo siguiente: ${data.next_plan.number}.`
@@ -499,7 +484,6 @@ function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audi
   const open = OPEN.includes(plan.status);
   const missing = plan.lines.filter(line => !['CERRADA', 'SIN_STOCK'].includes(line.status)).length;
   const coverage = progress.skus_pct;
-  const evaluationPct = scorePercent(scores);
   const location = locationName(plan, warehouses, subwarehouses);
   const deadline = deadlineLabel(plan);
   const canRecount = isAdmin && open && !plan.expired;
@@ -625,32 +609,24 @@ function PlanDetail({ planId, setPlanId, setTab, warehouses, subwarehouses, audi
 
     {plan.status === 'EVALUACION' && <section className="audit-stage plan-final">
       <div className="audit-stage-heading">
-        <div className="audit-heading-main"><span className="audit-heading-icon"><ClipboardCheck size={19}/></span><div><h3>Evaluación del almacén y cierre del plan</h3></div></div>
-        {plan.evaluation && <span className="audit-evaluation-score"><CircleCheck size={15}/> Guardada · {Number(plan.evaluation.score_percent).toFixed(1)}%</span>}
+        <div className="audit-heading-main"><span className="audit-heading-icon"><Lock size={19}/></span><div><h3>Cierre del plan</h3>
+          <p>Con el plan cerrado podrás evaluar el almacén en «Evaluación de almacenes».</p></div></div>
       </div>
-      <form className="audit-evaluation-form" onSubmit={saveEvaluation}>
-        <div className="audit-evaluation-result">
-          <div><span>Resultado de la evaluación</span><small>Promedio {(evaluationPct / 20).toFixed(1)} de 5 · {scoreLabels[Math.min(5, Math.max(1, Math.round(evaluationPct / 20)))]}</small></div>
-          <strong>{evaluationPct.toFixed(1)}%</strong>
-          <div className="audit-evaluation-meter" aria-hidden="true"><span style={{ width: `${evaluationPct}%` }}/></div>
-        </div>
-        <AuditEvaluationCriteria scores={scores} setScores={setScores} name={`plan-${plan.id}`}/>
-        <label className="field audit-evaluation-notes"><span>Observaciones de la evaluación</span><textarea rows="3" value={notes} onChange={event => setNotes(event.target.value)}/></label>
+      <div className="audit-evaluation-form">
         {missing > 0 && <label className="field audit-evaluation-notes plan-close-reason"><span>Motivo del cierre parcial · {missing} {missing === 1 ? 'línea queda' : 'líneas quedan'} sin contar</span>
           <textarea rows="2" maxLength={500} value={closeReason} onChange={event => setCloseReason(event.target.value)}
             placeholder={plan.modality === 'CICLICO' ? 'Las líneas sin contar pasan primero al siguiente ciclo' : 'Explica por qué el plan cierra sin todas las líneas'}/></label>}
         <div className="audit-action-footer audit-sticky-footer">
-          <span>{plan.evaluation ? (missing ? `Cierre parcial · cobertura ${pctLabel(coverage)} de SKU` : 'Todas las líneas cerradas') : 'Guarda la evaluación para cerrar el plan'}</span>
+          <span>{missing ? `Cierre parcial · cobertura ${pctLabel(coverage)} de SKU` : 'Todas las líneas cerradas'}</span>
           <div>
-            <button className="secondary" type="submit" disabled={busy}><Save size={16}/> Guardar evaluación</button>
-            <button className="primary" type="button" disabled={busy || !plan.evaluation || (missing > 0 && closeReason.trim().length < MIN_REASON)} onClick={closePlan}>
+            <button className="primary" type="button" disabled={busy || (missing > 0 && closeReason.trim().length < MIN_REASON)} onClick={closePlan}>
               <Lock size={16}/> {missing ? 'Cerrar plan parcial' : 'Cerrar plan'}</button>
           </div>
         </div>
-      </form>
+      </div>
     </section>}
 
-    {!open && <ClosedSummary plan={plan} setPlanId={setPlanId}/>}
+    {!open && <ClosedSummary plan={plan} setPlanId={setPlanId} onEvaluate={onEvaluate}/>}
     </>}
 
     <div className="plan-log">
@@ -903,7 +879,7 @@ function AddLineDialog({ plan, setError, onClose, onSubmit }) {
   </SettingsDialog>;
 }
 
-function ClosedSummary({ plan, setPlanId }) {
+function ClosedSummary({ plan, setPlanId, onEvaluate }) {
   const annulled = plan.status === 'ANULADO';
   const when = annulled ? plan.cancelled_at : plan.closed_at;
   const who = annulled ? plan.cancelled_by : plan.closed_by;
@@ -915,6 +891,7 @@ function ClosedSummary({ plan, setPlanId }) {
       {reason && <p>{reason}</p>}
       {plan.evaluation && <small><Gauge size={13}/> Evaluación del almacén {Number(plan.evaluation.score_percent).toFixed(1)}%</small>}
     </div>
+    {!annulled && <button type="button" className="secondary" onClick={() => onEvaluate({ plan_id: plan.id })}><ClipboardCheck size={16}/> {plan.evaluation ? 'Ver evaluación' : 'Evaluar almacén'}</button>}
     {plan.modality === 'CICLICO' && !annulled && <NextCycleLink plan={plan} setPlanId={setPlanId}/>}
   </div>;
 }

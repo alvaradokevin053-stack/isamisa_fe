@@ -21,7 +21,7 @@ export function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
-const numericHeader = /\([A-Z]{3,10}\)$|ERI|Variación|%|Faltante|Sobrante|Excedente|Desviación|Neto|Stock|Valor|Unidades|Líneas/;
+const numericHeader = /\([A-Z]{3,10}\)$|ERI|Variación|%|Faltante|Sobrante|Excedente|Desviación|Neto|Stock|Valor|Unidades|Líneas|Registros/;
 
 // Libro de Excel: hoja de información con el alcance y una hoja por sección.
 export async function exportWorkbook(name, metadata, sections) {

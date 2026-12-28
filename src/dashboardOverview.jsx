@@ -134,35 +134,35 @@ export function OverviewKpis({ view, rules, totalWarehouses }) {
           {finite(eri.previous) && <Key ring color="#fff">Cierre anterior {percentage(eri.previous)}</Key>}
         </span>
       </>}
-      info={{ rows: [['Líneas exactas', integer(counts.exact)], ['Líneas contadas', integer(counts.counted)],
+      info={{ rows: [['Registros exactos', integer(counts.exact)], ['Registros contados', integer(counts.counted)],
           ['Cierre anterior', percentage(eri.previous)], ['ERI tras conciliación', percentage(eri.reconciled)],
           ['Meta · alerta · crítico', `${percentage(rules.meta, 0)} · ${percentage(rules.alerta, 0)} · ${percentage(rules.critico, 0)}`]] }}/>
 
-    <Kpi title="Resultado del conteo" value={integer(counts.counted)} unit="líneas"
-      visual={<Parts label={`${integer(counts.exact)} exactas, ${integer(counts.short)} con faltante y ${integer(counts.over)} con excedente`}
+    <Kpi title="Resultado del conteo" value={integer(counts.counted)} unit="registros"
+      visual={<Parts label={`${integer(counts.exact)} exactos, ${integer(counts.short)} con faltante y ${integer(counts.over)} con excedente`}
         parts={[{ key: 'exact', value: counts.exact, color: palette.eri }, { key: 'short', value: counts.short, color: palette.short },
           { key: 'over', value: counts.over, color: palette.over }]}/>}
       foot={<span className="ii-kpi-legend">
-        <Key color={palette.eri}>{integer(counts.exact)} exactas</Key><Key color={palette.short}>{plural(counts.short, 'faltante', 'faltantes')}</Key>
+        <Key color={palette.eri}>{integer(counts.exact)} exactos</Key><Key color={palette.short}>{plural(counts.short, 'faltante', 'faltantes')}</Key>
         <Key color={palette.over}>{plural(counts.over, 'excedente', 'excedentes')}</Key></span>}
-      info={{ rows: [['Exactas', `${integer(counts.exact)} · ${pct(counts.exact, counts.counted)}`], ['Con faltante', `${integer(counts.short)} · ${pct(counts.short, counts.counted)}`],
+      info={{ rows: [['Exactos', `${integer(counts.exact)} · ${pct(counts.exact, counts.counted)}`], ['Con faltante', `${integer(counts.short)} · ${pct(counts.short, counts.counted)}`],
           ['Con excedente', `${integer(counts.over)} · ${pct(counts.over, counts.counted)}`], ['Pendientes de contar', integer(counts.pending)]] }}/>
 
     <Kpi title="Avance del conteo" value={share(counts.progress)}
       visual={<Meter value={counts.progress} label="Avance del conteo"/>}
-      foot={<span className="ii-kpi-muted">{integer(counts.counted)} de {integer(counts.planned)} líneas programadas</span>}
+      foot={<span className="ii-kpi-muted">{integer(counts.counted)} de {integer(counts.planned)} registros programados</span>}
       info={{ rows: [['Cobertura por valor', share(stock.coverage)], ['SKU contados', integer(scopeLine.skus)],
           ['Almacenes con auditoría', totalWarehouses && !view.byLocation ? `${integer(scopeLine.warehouses)} de ${integer(totalWarehouses)}` : integer(scopeLine.warehouses)],
-          ['Líneas pendientes', integer(counts.pending)]] }}/>
+          ['Registros pendientes', integer(counts.pending)]] }}/>
 
     <Kpi title="Faltantes" value={compactMoney(totals.short, currency)} tone={totals.short > 0 ? 'bad' : undefined}
-      foot={<>{change(kpis.short)}<span className="ii-kpi-muted">{plural(counts.short, 'línea', 'líneas')}</span></>}
-      info={{ rows: [['Monto exacto', money(totals.short, currency)], ['Líneas con faltante', integer(counts.short)],
+      foot={<>{change(kpis.short)}<span className="ii-kpi-muted">{plural(counts.short, 'registro', 'registros')}</span></>}
+      info={{ rows: [['Monto exacto', money(totals.short, currency)], ['Registros con faltante', integer(counts.short)],
           ['Cierre anterior', money(kpis.short.previous, currency)], ['% de la desviación absoluta', pct(totals.short, totals.absolute)]] }}/>
 
     <Kpi title="Excedentes" value={compactMoney(totals.over, currency)}
-      foot={<>{change(kpis.over)}<span className="ii-kpi-muted">{plural(counts.over, 'línea', 'líneas')}</span></>}
-      info={{ rows: [['Monto exacto', money(totals.over, currency)], ['Líneas con excedente', integer(counts.over)],
+      foot={<>{change(kpis.over)}<span className="ii-kpi-muted">{plural(counts.over, 'registro', 'registros')}</span></>}
+      info={{ rows: [['Monto exacto', money(totals.over, currency)], ['Registros con excedente', integer(counts.over)],
           ['Cierre anterior', money(kpis.over.previous, currency)], ['% de la desviación absoluta', pct(totals.over, totals.absolute)]] }}/>
 
     <Kpi title="Desviación neta" value={compactSigned(totals.net, currency)} tone={totals.net < 0 ? 'bad' : undefined}

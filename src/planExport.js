@@ -7,7 +7,7 @@ import { downloadBlob } from './dashboardExport';
 const LINE_STATUS = {
   PENDIENTE: 'Pendiente', EN_CONTEO: 'En conteo', CERRADA: 'Cerrada', INCONCLUSA: 'Inconclusa', NO_CONTADA: 'No contada', SIN_STOCK: 'Sin stock'
 };
-const PLAN_STATUS = { ABIERTO: 'En curso', EVALUACION: 'Evaluación final', CERRADO: 'Cerrado', CERRADO_PARCIAL: 'Cierre parcial', ANULADO: 'Anulado' };
+const PLAN_STATUS = { ABIERTO: 'En curso', EVALUACION: 'Por cerrar', CERRADO: 'Cerrado', CERRADO_PARCIAL: 'Cierre parcial', ANULADO: 'Anulado' };
 const num = value => value == null || !Number.isFinite(Number(value)) ? null : Number(value);
 const pct = value => value == null ? '—' : `${Number(value).toLocaleString('es-PE', { maximumFractionDigits: 2 })} %`;
 const qty = value => value == null ? '—' : Number(value).toLocaleString('es-PE', { maximumFractionDigits: 4 });
@@ -21,7 +21,7 @@ export function scopeLabel(report) {
   const done = `${scope.lines_closed} de ${scope.lines_total} ${scope.lines_total === 1 ? 'línea' : 'líneas'}`;
   if (scope.complete) return `Completo · ${done}`;
   if (plan.status === 'ANULADO') return `Anulado · ${done}`;
-  // En evaluación, cerrado o vencido ya no quedan líneas por contar.
+  // Por cerrar, cerrado o vencido ya no quedan líneas por contar.
   if (['CERRADO_PARCIAL', 'CERRADO', 'EVALUACION'].includes(plan.status) || plan.expired) return `Parcial · ${done}`;
   return `En curso · ${done}`;
 }
@@ -183,7 +183,7 @@ export async function downloadPlanExcel(planId, location) {
       num(moneyOf(line.metrics, code, 'surplus')), num(moneyOf(line.metrics, code, 'net'))])]), 2);
 
   const itemColumns = [
-    ['Código', 14], ['Descripción', 40], ['Familia', 20], ['Línea del plan', 24], ['Toma', 17], ['Ubicación', 13], ['Unidad', 9],
+    ['Código', 14], ['Descripción', 40], ['Línea', 20], ['Línea del plan', 24], ['Toma', 17], ['Ubicación', 13], ['Unidad', 9],
     ['Sistema', 11, 'qty'], ['Físico', 11, 'qty'], ['Diferencia', 11, 'qty'], ['Resultado', 11], ['Condición', 10],
     ['Motivo', 24], ['Moneda', 9], ['Costo unitario', 14, 'cost'], ['Valor sistema', 15, 'money'], ['Valor físico', 15, 'money'],
     ['Diferencia valorizada', 17, 'money']

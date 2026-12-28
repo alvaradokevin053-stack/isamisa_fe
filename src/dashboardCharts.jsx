@@ -385,7 +385,7 @@ export function warehouseChart(view, rules) {
       { label: `Meta ${decimal(meta, 0)} %`, color: palette.meta, shape: 'dash' }],
     height,
     note: 'Punto azul: resultado actual · círculo gris: cierre anterior.',
-    empty: 'Todavía no hay auditorías con líneas contadas en esta selección.',
+    empty: 'Todavía no hay auditorías con registros contados en esta selección.',
     option: rows.length ? {
       grid: { ...grid, top: 28, right: rows.length > 14 ? 20 : 8 },
       tooltip: { ...tooltip, trigger: 'item', formatter: params => tip(rows[params.dataIndex] || {}) },
@@ -496,7 +496,7 @@ export function deviationChart(kind, view) {
   const byFamily = kind === 'family';
   const rows = byFamily ? view.deviation.byFamily : view.deviation.byWarehouse;
   const { currency, symbol } = view;
-  const noun = byFamily ? 'familia' : view.byLocation ? 'ubicación' : 'almacén';
+  const noun = byFamily ? 'línea' : view.byLocation ? 'ubicación' : 'almacén';
   const has = rows.some(row => (row.short || 0) > 0 || (row.over || 0) > 0);
   const largest = Math.max(1, ...rows.map(row => Math.max(row.short || 0, row.over || 0)));
   const totalShort = rows.reduce((sum, row) => sum + (row.short || 0), 0);
@@ -511,7 +511,7 @@ export function deviationChart(kind, view) {
     const part = (value, total) => total > 0 && value != null ? ` · ${percentage(value / total * 100)} del total` : '';
     return [row.name, `Faltantes ${money(row.short, currency)}${part(row.short, totalShort)}`,
       `Excedentes ${money(row.over, currency)}${part(row.over, totalOver)}`, `Neto ${signedMoney(row.net, currency)}`,
-      row.filter ? 'Clic para filtrar el dashboard' : 'Agrupa el resto de familias.'].filter(Boolean).join('\n');
+      row.filter ? 'Clic para filtrar el dashboard' : 'Agrupa el resto de líneas.'].filter(Boolean).join('\n');
   };
   const totals = view.deviation.totals;
   const bar = (name, color, pick) => ({
@@ -522,9 +522,9 @@ export function deviationChart(kind, view) {
   });
   return {
     id: byFamily ? 'desviacion-familia' : 'desviacion-almacen',
-    title: byFamily ? 'Desviación valorizada por familia' : `Desviación valorizada por ${noun}`,
+    title: byFamily ? 'Desviación valorizada por línea' : `Desviación valorizada por ${noun}`,
     subtitle: byFamily
-      ? `Faltantes y excedentes en ${symbol} de las familias con más faltantes. El resto se agrupa al final.`
+      ? `Faltantes y excedentes en ${symbol} de las líneas con más faltantes. El resto se agrupa al final.`
       : `Faltantes y excedentes en ${symbol} de cada ${noun}, de mayor a menor faltante. A la derecha, el neto.`,
     legend: [{ label: 'Faltantes', color: palette.short }, { label: 'Excedentes', color: palette.over }],
     height,
@@ -552,7 +552,7 @@ export function deviationChart(kind, view) {
     } : null,
     table: {
       caption: `Faltantes, excedentes y neto por ${noun} en ${symbol}`,
-      columns: [{ key: 'name', label: byFamily ? 'Familia' : view.byLocation ? 'Ubicación' : 'Almacén' },
+      columns: [{ key: 'name', label: byFamily ? 'Línea' : view.byLocation ? 'Ubicación' : 'Almacén' },
         { key: 'short', label: 'Faltantes', numeric: true }, { key: 'over', label: 'Excedentes', numeric: true }, { key: 'net', label: 'Neto', numeric: true }],
       rows: [...rows.map(row => ({ key: row.key, cells: { name: row.name, short: money(row.short, currency), over: money(row.over, currency),
         net: signedMoney(row.net, currency) } })),

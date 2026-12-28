@@ -88,7 +88,7 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
             <button type="button" className={line ? 'in-audit' : ''} onClick={() => line ? onGoToLine(line) : choose(product)}>
               <span className="product-avatar">{String(product.code).slice(0, 2).toUpperCase()}</span>
               <span className="audit-add-result-text"><b>{product.code}</b><small>{product.description}</small>
-                <small>{product.family || 'Sin familia'} · {product.unit || 'UND'}{product.active === 0 || product.active === false ? ' · Inactivo en el maestro' : ''}</small></span>
+                <small>{product.family || 'Sin línea'} · {product.unit || 'UND'}{product.active === 0 || product.active === false ? ' · Inactivo en el maestro' : ''}</small></span>
               {line ? <em>Ya está en la toma · Ir</em> : <ArrowRight size={17}/>}
             </button>
           </li>;
@@ -106,7 +106,7 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
     {selected && <form onSubmit={submit}>
       <div className="audit-add-selected">
         <span className="product-avatar">{String(selected.code).slice(0, 2).toUpperCase()}</span>
-        <div><b>{selected.code}</b><span>{selected.description}</span><small>{selected.family || 'Sin familia'} · {selected.unit || 'UND'}</small></div>
+        <div><b>{selected.code}</b><span>{selected.description}</span><small>{selected.family || 'Sin línea'} · {selected.unit || 'UND'}</small></div>
         <button type="button" className="secondary compact-btn" disabled={saving} onClick={() => setSelected(null)}><ArrowLeft size={14}/> Cambiar</button>
       </div>
       <div className="audit-add-note"><Info size={16}/><span>Sin stock en sistema, lo encontrado se registra como <b>sobrante</b>.</span></div>

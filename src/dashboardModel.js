@@ -164,7 +164,7 @@ export function buildView(data, filters, rules, currency, now = new Date()) {
   const shortageOf = row => Number(row.shortage) || 0, surplusOf = row => Number(row.surplus) || 0;
   const families = new Map();
   for (const row of concentration) {
-    const family = row.family || 'Sin familia';
+    const family = row.family || 'Sin línea';
     const item = families.get(family) || { key: family, name: family, short: 0, over: 0, filter: { family } };
     item.short += shortageOf(row);
     item.over += surplusOf(row);
@@ -175,7 +175,7 @@ export function buildView(data, filters, rules, currency, now = new Date()) {
   const topFamilies = rankedFamilies.length <= 7 ? rankedFamilies : rankedFamilies.slice(0, 6);
   const otherFamilies = rankedFamilies.slice(topFamilies.length);
   const byFamily = topFamilies.map(row => ({ ...row }));
-  if (otherFamilies.length) byFamily.push({ key: '__other', name: `Otras ${otherFamilies.length} familias`,
+  if (otherFamilies.length) byFamily.push({ key: '__other', name: `Otras ${otherFamilies.length} líneas`,
     short: sum(otherFamilies, row => row.short), over: sum(otherFamilies, row => row.over), filter: null });
   for (const row of byFamily) row.net = row.over - row.short;
   const deviation = { byWarehouse, byFamily, totals: { short: moneyOf(current, 'shortage'), over: moneyOf(current, 'surplus'),
@@ -190,7 +190,7 @@ export function buildView(data, filters, rules, currency, now = new Date()) {
   }
   const codes = new Map();
   for (const row of concentration) {
-    const item = codes.get(row.code) || { code: row.code, description: row.description || '', family: row.family || 'Sin familia', short: 0, over: 0 };
+    const item = codes.get(row.code) || { code: row.code, description: row.description || '', family: row.family || 'Sin línea', short: 0, over: 0 };
     item.short += shortageOf(row);
     item.over += surplusOf(row);
     if (!item.description && row.description) item.description = row.description;

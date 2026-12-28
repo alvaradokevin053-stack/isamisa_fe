@@ -243,8 +243,8 @@ export function FilterBar({ filters = {}, options, names = {}, onChange, onReset
             : group.options.map(optionTag))}
         </select>
       </label>
-      <Choice className="ii-filters-field" label="Familia" value={filters.family} onChange={set('family')}
-        placeholder="Todas las familias" options={choices(opts.families)} fallback={names?.family}/>
+      <Choice className="ii-filters-field" label="Línea" value={filters.family} onChange={set('family')}
+        placeholder="Todas las líneas" options={choices(opts.families)} fallback={names?.family}/>
       <button ref={moreRef} type="button" className="ii-button ii-filters-more" aria-expanded={more}
         aria-controls={`${id}-more`} onClick={() => setMore(!more)}>
         <SlidersHorizontal size={16} aria-hidden="true"/><span>Más filtros</span>

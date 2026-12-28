@@ -235,7 +235,7 @@
 .audit-back-link{display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:#50738e;font:700 10px Montserrat;cursor:pointer}
 .audit-stepper-wrap{position:relative;padding:8px 24px 12px;border-bottom:1px solid #e8edf2}
 .audit-stepper-progress{position:absolute;top:62px;left:8%;right:8%;height:3px;background:#e8edf2}
-.audit-stepper{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.audit-stepper{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .audit-stepper li{display:flex;flex-direction:column;align-items:center;gap:6px;color:#8796a4;font-size:10px;text-align:center}
 .audit-stepper li b{display:flex;align-items:flex-end;justify-content:center;min-height:36px;line-height:1.2}
 .audit-step-number{z-index:1;display:grid;place-items:center;width:25px;height:25px;flex:none;border:2px solid #dfe6ec;border-radius:50%;background:#fff;font-size:10px;font-weight:800}
@@ -339,6 +339,9 @@
 .stock-file-drop:focus-within{outline:2px solid #176b9b;outline-offset:2px}
 .stock-preview,.stock-add-form{margin-top:16px;padding:16px;border:1px solid #dce7ef;border-radius:10px;background:#f8fafc}
 .stock-preview p,.stock-add-form h4{color:#294a63;margin:0 0 12px}
+.stock-preview-kept{margin:0 0 12px;padding:10px 12px;border:1px solid #d3e1f2;border-radius:8px;background:#eaf1fa;color:#1f4d7d;font-size:12.5px}
+.stock-preview-kept summary{font-weight:700;cursor:pointer}
+.stock-preview-kept ul{display:grid;gap:4px;max-height:180px;margin:8px 0 0;padding-left:18px;overflow:auto}
 .stock-preview-errors{max-height:180px;overflow:auto;padding-left:20px;color:#8d2a38;font-size:12px}
 .stock-feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 22px 0;padding:10px 12px;border:1px solid;border-radius:8px;font-size:12px}
 .stock-feedback-success{background:#eaf7ef;color:#166534;border-color:#b8e0c5}

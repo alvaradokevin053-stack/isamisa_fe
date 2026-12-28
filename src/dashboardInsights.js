@@ -177,7 +177,7 @@ function followUpSentence(view, rules) {
 export function buildReading(data, view, rules, currency) {
   if (!view) return '';
   rules = { ...defaults, ...rules };
-  const sentences = [view.eri.current == null ? 'Todavía no hay líneas contadas para esta selección.' : accuracySentence(view)];
+  const sentences = [view.eri.current == null ? 'Todavía no hay registros contados para esta selección.' : accuracySentence(view)];
   if (view.eri.current != null) sentences.push(economySentence(view));
   sentences.push(followUpSentence(view, rules));
   return sentences.filter(Boolean).join(' ');
@@ -195,18 +195,18 @@ export function buildQuality(data, view, rules, currency, currencies) {
   const coverage = currencyValue(current.money, currency || view.currency, 'coverage');
   if (coverage != null) add('coverage', `El conteo cubre el ${percentage(coverage)} del valor programado${list.length > 1 ? ` en ${symbol}` : ''}.`);
   const unvalued = count(current.unvalued);
-  if (unvalued) add('unvalued', unvalued === 1 ? '1 línea auditada no tiene costo o moneda válidos y no suma a los montos.'
-    : `${integer(unvalued)} líneas auditadas no tienen costo o moneda válidos y no suman a los montos.`);
+  if (unvalued) add('unvalued', unvalued === 1 ? '1 registro auditado no tiene costo o moneda válidos y no suma a los montos.'
+    : `${integer(unvalued)} registros auditados no tienen costo o moneda válidos y no suman a los montos.`);
   const stockUnvalued = count(data.stock?.unvalued);
-  if (stockUnvalued) add('stock-unvalued', stockUnvalued === 1 ? '1 línea del stock vigente no tiene valorización.'
-    : `${integer(stockUnvalued)} líneas del stock vigente no tienen valorización.`);
+  if (stockUnvalued) add('stock-unvalued', stockUnvalued === 1 ? '1 registro del stock vigente no tiene valorización.'
+    : `${integer(stockUnvalued)} registros del stock vigente no tienen valorización.`);
   const noUnit = count(current.unknown_unit);
-  if (noUnit) add('unknown-unit', noUnit === 1 ? '1 línea auditada no tiene unidad de medida.' : `${integer(noUnit)} líneas auditadas no tienen unidad de medida.`);
+  if (noUnit) add('unknown-unit', noUnit === 1 ? '1 registro auditado no tiene unidad de medida.' : `${integer(noUnit)} registros auditados no tienen unidad de medida.`);
 
   const counted = count(current.counted), initialCounted = count(current.initial_counted);
   if (counted && current.initial_eri == null) {
-    add('initial', initialCounted === 0 ? `El ERI inicial no está disponible: ninguna de las ${integer(counted)} líneas contadas tiene su primer conteo registrado.`
-      : initialCounted < counted ? `El ERI inicial no está disponible: solo ${integer(initialCounted)} de ${integer(counted)} líneas tienen su primer conteo registrado.`
+    add('initial', initialCounted === 0 ? `El ERI inicial no está disponible: ninguno de los ${integer(counted)} registros contados tiene su primer conteo registrado.`
+      : initialCounted < counted ? `El ERI inicial no está disponible: solo ${integer(initialCounted)} de ${integer(counted)} registros tienen su primer conteo registrado.`
         : 'El ERI inicial no está disponible para esta selección.');
   }
 

@@ -1,14 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Ban, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight,
+  AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Ban, CalendarDays, Check, ChevronDown,
   CircleCheck, ClipboardCheck, ClipboardList, Clock, Download, FileSpreadsheet, FileText, Gauge, History,
   Layers, ListChecks, Lock, MapPin, PackagePlus, PackageX, Pencil, Plus, RefreshCw, Save, Scale, ScanLine, Search,
   ShieldCheck, Tag, TrendingDown, TrendingUp, Upload, UserRound, Warehouse, X, Zap
 } from 'lucide-react';
 import { api } from './api';
-import AuditEvaluationCriteria, { initialScores, labelCriterionKey, scoreLabels } from './AuditEvaluationCriteria';
 import AuditHistory from './AuditHistory';
-import { createAuditPdf, isAnnulledAudit, isClosedAudit, reconciliationReasonLabel } from './auditReport';
+import { auditEventDetails, createAuditPdf, isAnnulledAudit, isClosedAudit, reconciliationReasonLabel } from './auditReport';
 import AuditCancelDialog from './AuditCancelDialog';
 import { downloadAuditReconciliation } from './auditExcel';
 import InventoryScanner from './InventoryScanner';
@@ -22,12 +21,15 @@ import { PlanLineBanner } from './PlanLineProgress';
 import { AuditLabelDialog, AuditLabelPrintDialog, AuditLabelPrintJob, AuditLabelTray, LABEL_REASONS, MAX_LOCATION, labelLocationFor, labelReasonText } from './AuditLabels';
 import { isCountedQuantity } from './auditInputs';
 import { AnimatedNumber, ProgressMeter } from './AuditProgress';
+import { useExpandedCount } from './useExpandedCount';
+import { AuditKpi, ExpandButton, FilterChips, PaginationControls } from './AuditControls';
+import AuditSecondCount, { SecondCountPanel, SecondCountPrompt } from './AuditSecondCount';
 
 const AUDIT_LINES_PER_PAGE = 100;
-const workflowSteps = ['Toma de inventario', 'Evaluación de almacenes', 'Conciliación', 'Cierre'];
-// En la toma de una línea de plan, la evaluación del almacén se registra una sola vez, al cierre del plan.
-const planWorkflowSteps = ['Conteo de la línea', 'Evaluación al cierre del plan', 'Conciliación', 'Cierre'];
-const stepIcons = [ClipboardList, ClipboardCheck, Scale, Lock];
+// La evaluación del almacén no es un paso de la toma: se hace después, con el inventario cerrado, en su propio submódulo.
+const workflowSteps = ['Toma de inventario', 'Conciliación', 'Cierre'];
+const planWorkflowSteps = ['Conteo de la línea', 'Conciliación', 'Cierre'];
+const stepIcons = [ClipboardList, Scale, Lock];
 const auditTypeLabels = { GENERAL: 'General', PARCIAL: 'Parcial', SELECTIVA: 'Selectiva' };
 const reasons = [
   'FALTANTE', 'SOBRANTE', 'CRUCE DE STOCK', 'INCORRECTO ALMACENAJE',
@@ -50,33 +52,29 @@ const reconciliationFilters = [
   ['SIN_CLASIFICAR', 'Sin clasificar', line => Number(line.difference || 0) !== 0 && !String(line.reason || '').trim()]
 ];
 
-function FilterChips({ label, filters, value, counts, onChange, disabled = false }) {
-  return <div className="audit-filter-chips" role="radiogroup" aria-label={label}>
-    {filters.map(([key, text]) => <button key={key} type="button" role="radio" aria-checked={value === key}
-      className={value === key ? 'selected' : ''} disabled={disabled} onClick={() => onChange(key)}>
-      {text}<em>{counts[key]}</em></button>)}
-  </div>;
-}
-
 
 function stepForStatus(status) {
-  if (status === 'EVALUACION') return 1;
-  if (status === 'CONCILIACION') return 2;
-  if (status === 'CIERRE') return 3;
-  if (status === 'CERRADO' || status === 'CERRADA') return 4;
+  if (status === 'CONCILIACION') return 1;
+  if (status === 'CIERRE') return 2;
+  if (status === 'CERRADO' || status === 'CERRADA') return 3;
   return 0;
 }
 
 function statusLabel(status) {
   return ({
     EN_PROCESO: 'Conteo en proceso',
-    EVALUACION: 'Evaluación de almacenes',
     CONCILIACION: 'Conciliación',
     CIERRE: 'Pendiente de cierre',
     CERRADO: 'Cerrado',
     CERRADA: 'Cerrado',
     ANULADO: 'Anulada'
   })[status] || status;
+}
+
+// Con un segundo conteo en curso, la toma espera su resultado antes de seguir con la etapa siguiente.
+function auditStateLabel(audit) {
+  const waiting = audit.second_count_status === 'ABIERTO' && audit.status === 'CONCILIACION';
+  return waiting ? 'Segundo conteo' : statusLabel(audit.status);
 }
 
 function currency(value, code) {
@@ -109,7 +107,7 @@ function countSummary(lines, drafts) {
 export default function AuditOperations({
   tab, setTab, audits, warehouses, auditSubwarehouses, products, refresh, setError,
   selectedAudit, auditLines, auditSummary, openAudit, countLine, auditForm, setAuditForm,
-  evaluations, refreshEvaluations, uploadFile, isAdmin = false, canSupervise = false, currentUserId = null
+  initialPlanId = null, onEvaluate, uploadFile, isAdmin = false, canSupervise = false, currentUserId = null
 }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -135,10 +133,8 @@ export default function AuditOperations({
   const [editingReconciliationLine, setEditingReconciliationLine] = useState(null);
   const [events, setEvents] = useState([]);
   const [historyVersion, setHistoryVersion] = useState(0);
-  const [evaluationScores, setEvaluationScores] = useState(initialScores);
-  const [evaluationNotes, setEvaluationNotes] = useState('');
   const [countDrafts, setCountDrafts] = useState(() => new Map());
-  const [planId, setPlanId] = useState(null);
+  const [planId, setPlanId] = useState(initialPlanId);
   const [planDraft, setPlanDraft] = useState(null);
   // Etiquetado durante la toma: diálogo del producto, cola de la toma y trabajo de impresión en curso.
   const [labelLine, setLabelLine] = useState(null);
@@ -146,8 +142,18 @@ export default function AuditOperations({
   const [printForm, setPrintForm] = useState(null);
   const [printItems, setPrintItems] = useState(null);
 
-  const activeEvaluation = evaluations.find(item => Number(item.audit_id) === Number(selectedAudit?.id));
   const currentStep = selectedAudit ? stepForStatus(selectedAudit.status) : 0;
+  const { section: countSection, expanded, toggle: toggleExpanded, view: countView, changeView: changeCountView, rememberField } =
+    useExpandedCount(tab === 'flujo' && Boolean(selectedAudit) && currentStep === 0);
+  const recon = useExpandedCount(tab === 'flujo' && currentStep === 1 && auditSummary?.second_count?.status !== 'ABIERTO');
+  // Pregunta del segundo conteo al completar el primero; `secondExpanded` conserva la pantalla ampliada al pasar a él.
+  const [secondPrompt, setSecondPrompt] = useState(null);
+  const [secondExpanded, setSecondExpanded] = useState(false);
+  const [startingSecond, setStartingSecond] = useState(false);
+  const secondRequest = useRef(false);
+  const secondStatus = auditSummary?.second_count?.status;
+  // La ampliación heredada vale solo para la primera vista del segundo conteo, no al reabrir una toma.
+  useEffect(() => { if (secondStatus === 'ABIERTO') setSecondExpanded(false); }, [secondStatus]);
   const liveCount = useMemo(() => countSummary(auditLines, countDrafts), [auditLines, countDrafts]);
 
   function updateCountDraft(line, patch) {
@@ -217,6 +223,11 @@ export default function AuditOperations({
     (currentLinePage - 1) * AUDIT_LINES_PER_PAGE,
     currentLinePage * AUDIT_LINES_PER_PAGE
   );
+  // Otra página, filtro o búsqueda es otra lista: se muestra desde el primer producto.
+  useLayoutEffect(() => {
+    const table = countSection.current?.querySelector('.audit-count-table');
+    if (table) table.scrollTop = 0;
+  }, [currentLinePage, lineFilter, lineSearch, countSection]);
   const reconLines = useMemo(() => {
     const matchesFilter = reconciliationFilters.find(([key]) => key === reconFilter)?.[2] || (() => true);
     return auditLines.filter(matchesFilter);
@@ -260,20 +271,6 @@ export default function AuditOperations({
     return () => cancelAnimationFrame(frame);
   }, [scanTarget]);
 
-
-  useEffect(() => {
-    if (!activeEvaluation) {
-      setEvaluationScores(initialScores());
-      setEvaluationNotes('');
-      return;
-    }
-    const savedByKey = new Map((activeEvaluation.scores || []).map(item => [item.key, item]));
-    setEvaluationScores(initialScores().map(item => ({
-      ...item,
-      score: Number(savedByKey.get(item.key)?.score ?? item.score)
-    })));
-    setEvaluationNotes(activeEvaluation.observations || '');
-  }, [activeEvaluation?.id, selectedAudit?.id]);
 
   useEffect(() => {
     if (tab !== 'flujo' || !selectedAudit) {
@@ -358,6 +355,7 @@ export default function AuditOperations({
   async function completeCount() {
     if (!selectedAudit) return;
     setCompletingCount(true);
+    const wasExpanded = expanded;
     try {
       const lines = auditLines.flatMap(line => {
         const draft = countDrafts.get(line.id);
@@ -385,7 +383,7 @@ export default function AuditOperations({
         const automaticReason = difference < 0 ? 'FALTANTE' : difference > 0 ? 'SOBRANTE' : '';
         const selectedReason = draft?.reason ?? line.reason ?? '';
         if (selectedReason === 'OTROS' && !draft?.other_reason?.trim()) {
-          throw new Error(`Especifica el motivo seleccionado como OTROS para ${line.snapshot_code}.`);
+          throw new Error(`Especifica el motivo seleccionado como «Otros» para ${line.snapshot_code}.`);
         }
         return [{
           line_id:line.id,
@@ -420,9 +418,12 @@ export default function AuditOperations({
       }
       await refresh();
       await openAudit({...selectedAudit,status:result.status});
-      setError(selectedAudit.plan_id
-        ? 'Conteo de la línea completo. Continúa con la conciliación; la evaluación del almacén se registra al cierre del plan.'
-        : 'Conteo completo. Continúa con la evaluación de almacenes.');
+      if (result.differences) {
+        setSecondExpanded(wasExpanded);
+        setSecondPrompt(selectedAudit.id);
+        return;
+      }
+      setError(`${selectedAudit.plan_id ? 'Conteo de la línea completo' : 'Conteo completo'}. Continúa con la conciliación.`);
     } catch (error) {
       setError(error.message);
     } finally {
@@ -548,42 +549,51 @@ export default function AuditOperations({
     }
   }
 
-  async function saveEvaluation(event) {
-    event.preventDefault();
-    if (!selectedAudit) return;
+  // El segundo conteo cambia cantidades, valorizado y estado: se recarga la toma completa.
+  async function reloadSecondCount() {
+    setLinePage(1);
+    await refresh();
+    await openAudit(selectedAudit);
+    setHistoryVersion(version => version + 1);
+  }
+
+  // Una etapa nueva se muestra desde el inicio; si ofrece el segundo conteo, con ese botón a la vista.
+  function showStageStart() {
+    setTimeout(() => {
+      const offer = document.querySelector('.second-offer');
+      if (offer) offer.scrollIntoView({ block: 'center' });
+      else window.scrollTo({ top: 0 });
+    }, 60);
+  }
+
+  async function startSecondCount() {
+    if (secondRequest.current) return;  // un doble clic envía una sola petición
+    secondRequest.current = true;
+    setStartingSecond(true);
     try {
-      await api('/api/warehouse-evaluations', {
-        method:'POST',
-        body:JSON.stringify({
-          audit_id:selectedAudit.id,
-          warehouse_id:selectedAudit.warehouse_id,
-          subwarehouse_id:selectedAudit.subwarehouse_id,
-          period:selectedAudit.period,
-          auditor:selectedAudit.responsible,
-          observations:evaluationNotes,
-          scores:evaluationScores
-        })
-      });
-      await refreshEvaluations();
-      await openAudit(selectedAudit);
-      setHistoryVersion(version=>version+1);
-      setError('Evaluación de almacenes guardada y vinculada a esta auditoría.');
+      await api(`/api/audits/${selectedAudit.id}/second-count`, { method: 'POST' });
+      await reloadSecondCount();
+      window.scrollTo({ top: 0 });
     } catch (error) {
+      // Otra persona pudo iniciarlo antes: se muestra cómo está la toma ahora.
+      await openAudit(selectedAudit);
       setError(error.message);
+    } finally {
+      secondRequest.current = false;
+      setSecondPrompt(null);
+      setStartingSecond(false);
     }
   }
 
-  async function continueToReconciliation() {
-    if (!selectedAudit) return;
-    try {
-      await api(`/api/audits/${selectedAudit.id}/reconcile`, {method:'POST'});
-      await refresh();
-      setLinePage(1);
-      await openAudit({...selectedAudit,status:'CONCILIACION'});
-      setError('Evaluación completada. Continúa con la conciliación.');
-    } catch (error) {
-      setError(error.message);
-    }
+  function declineSecondCount() {
+    setSecondPrompt(null);
+    showStageStart();
+    setError('Conteo completo. Continúa con la conciliación: allí podrás realizar el segundo conteo antes de tu primera decisión.');
+  }
+
+  async function secondCountCompleted(result) {
+    await reloadSecondCount();
+    setError(`Segundo conteo guardado: ${result.matched} de ${result.lines} ${result.lines === 1 ? 'producto cuadra' : 'productos cuadran'} con el sistema. Continúa con la conciliación.`);
   }
 
   async function saveReconciliation(lineId, payload) {
@@ -676,7 +686,7 @@ export default function AuditOperations({
     }
   }
 
-  if (tab === 'planes' || tab === 'plan') return <AuditPlans tab={tab} setTab={setTab} planId={planId} setPlanId={setPlanId}
+  if (tab === 'planes' || tab === 'plan') return <AuditPlans tab={tab} onEvaluate={onEvaluate} setTab={setTab} planId={planId} setPlanId={setPlanId}
     draft={planDraft} clearDraft={() => setPlanDraft(null)} warehouses={warehouses} subwarehouses={auditSubwarehouses}
     audits={audits} refresh={refresh} openAudit={openAudit} setError={setError} isAdmin={isAdmin} canSupervise={canSupervise} currentUserId={currentUserId}/>;
 
@@ -702,7 +712,7 @@ export default function AuditOperations({
     <div className="audit-overview" aria-label="Tomas por etapa">
       {workflowSteps.map((label, index) => {
         const Icon = stepIcons[index];
-        return <div key={label} className="audit-overview-item" data-step={index}><span className="audit-overview-icon"><Icon size={17}/></span><div><strong>{stageCounts[index]}</strong><small>{['En conteo', 'En evaluación', 'En conciliación', 'Por cerrar'][index]}</small></div></div>;
+        return <div key={label} className="audit-overview-item" data-step={index}><span className="audit-overview-icon"><Icon size={17}/></span><div><strong>{stageCounts[index]}</strong><small>{['En conteo', 'En conciliación', 'Por cerrar'][index]}</small></div></div>;
       })}
       <div className="audit-overview-item" data-step="done"><span className="audit-overview-icon"><CircleCheck size={17}/></span><div><strong>{current.length - openAudits}</strong><small>Cerradas</small></div></div>
     </div>
@@ -732,12 +742,12 @@ export default function AuditOperations({
         const step=stepForStatus(audit.status);
         const annulled=isAnnulledAudit(audit);
         return <tr key={audit.id} data-step={annulled?'annulled':step} className={annulled?'audit-row-annulled':undefined}>
-          <td data-label="Auditoría"><div className="audit-id-cell"><span className="audit-id-icon">{React.createElement(annulled?Ban:step>=4?CircleCheck:stepIcons[step],{size:16})}</span><div><b>{audit.number}</b><small>{audit.plan_id?'Parcial · línea de plan':auditTypeLabels[audit.audit_type||'GENERAL']||audit.audit_type}</small></div></div></td>
+          <td data-label="Auditoría"><div className="audit-id-cell"><span className="audit-id-icon">{React.createElement(annulled?Ban:step>=3?CircleCheck:stepIcons[step],{size:16})}</span><div><b>{audit.number}</b><small>{audit.plan_id?'Parcial · línea de plan':auditTypeLabels[audit.audit_type||'GENERAL']||audit.audit_type}</small></div></div></td>
           <td data-label="Ubicación">{location?.name||'—'}{sub&&<small>{sub.name}</small>}</td>
           <td data-label="Responsable">{audit.responsible}</td>
           <td data-label="Periodo">{audit.period}</td>
-          <td data-label="Progreso"><div className="audit-row-progress"><span className="audit-mini-steps" aria-hidden="true">{workflowSteps.map((label,index)=><i key={label} className={index<step?'done':index===step?'now':''}/>)}</span><small>{annulled?`Anulada${audit.cancelled_at?` el ${new Date(audit.cancelled_at).toLocaleDateString('es-PE')}`:''}`:summary?`${summary.counted}/${summary.lines} conteos`:step>=4?'Flujo completo':`Paso ${step+1} de ${workflowSteps.length}`}</small></div></td>
-          <td data-label="Estado"><span className={`audit-state state-${audit.status.toLowerCase()}`}>{statusLabel(audit.status)}</span></td>
+          <td data-label="Progreso"><div className="audit-row-progress"><span className="audit-mini-steps" aria-hidden="true">{workflowSteps.map((label,index)=><i key={label} className={index<step?'done':index===step?'now':''}/>)}</span><small>{annulled?`Anulada${audit.cancelled_at?` el ${new Date(audit.cancelled_at).toLocaleDateString('es-PE')}`:''}`:summary?`${summary.counted}/${summary.lines} conteos`:step>=3?'Flujo completo':`Paso ${step+1} de ${workflowSteps.length}`}</small></div></td>
+          <td data-label="Estado"><span className={`audit-state state-${audit.status.toLowerCase()}`}>{auditStateLabel(audit)}</span></td>
           <td className="audit-open-cell"><button className="secondary" disabled={openingAuditId!==null} onClick={()=>chooseAudit(audit)}>{openingAuditId===audit.id?'Abriendo...':<>{annulled?'Ver detalle':'Abrir flujo'} <ArrowRight size={15}/></>}</button></td>
         </tr>;
       })}
@@ -753,17 +763,19 @@ export default function AuditOperations({
   // La toma de una línea de plan asignada a otro gestor solo se consulta (el administrador puede todo).
   const foreignLine = Boolean(selectedAudit.assigned_user_id) && !isAdmin && selectedAudit.assigned_user_id !== currentUserId;
   const canCancel = !isAnnulled && (!isClosed || isAdmin) && !foreignLine;
-  const evaluationPct = evaluationScores.length
-    ? evaluationScores.reduce((total,item)=>total+Number(item.score||0),0) /
-      evaluationScores.reduce((total,item)=>total+Number(item.max||5),0) * 100
-    : 0;
   const valuation = auditSummary?.valuation || {complete:false,unvalued_lines:[],by_currency:[]};
   const location = warehouses.find(item=>item.id===selectedAudit.warehouse_id);
   const sub = auditSubwarehouses.find(item=>item.id===selectedAudit.subwarehouse_id);
-  const countProgress = currentStep===0 && auditLines.length
+  let countProgress = currentStep===0 && auditLines.length
     ? liveCount.counted / auditLines.length
     : 0;
-  const progress = isClosed ? 100 : (currentStep + countProgress) / workflowSteps.length * 100;
+  const secondCount = auditSummary?.second_count;
+  const secondCountOpen = secondCount?.status === 'ABIERTO' && !isAnnulled && !isClosed;
+  // En el recorrido, el segundo conteo sigue siendo parte del primer paso.
+  const shownStep = secondCountOpen ? 0 : currentStep;
+  const shownStatus = isAnnulled || !secondCountOpen ? statusLabel(selectedAudit.status) : 'Segundo conteo';
+  if (secondCountOpen) countProgress = secondCount.lines ? 0.9 : 0;
+  const progress = isClosed ? 100 : (shownStep + countProgress) / workflowSteps.length * 100;
 
   const countedPct = auditLines.length ? liveCount.counted / auditLines.length * 100 : 0;
   const labelsEnabled = selectedAudit.status === 'EN_PROCESO' && !foreignLine;
@@ -775,23 +787,15 @@ export default function AuditOperations({
   const openFamilyChange = labelsEnabled ? line => setFamilyLine(line) : undefined;
   const familyTarget = familyLine && auditLines.find(line => line.id === familyLine.id);
   const labeledLines = auditLines.filter(line => Number(line.labels_printed || 0) > 0);
-  // Lo etiquetado en el conteo sustenta la calificación del criterio de identificación con etiquetas.
-  const labelEvidence = labelCriterionKey && auditLines.length ? {
-    [labelCriterionKey]: labeledLines.length
-      ? `En el conteo se etiquetaron ${labeledLines.length} de ${auditLines.length} productos: ${LABEL_REASONS
-        .map(([key, text]) => [text, labeledLines.filter(line => line.label_reason === key).length])
-        .filter(([, count]) => count).map(([text, count]) => `${count} ${text.toLocaleLowerCase('es-PE')}`).join(', ')}.`
-      : 'En el conteo no hizo falta etiquetar productos.'
-  } : {};
-  const CurrentStepIcon = stepIcons[Math.min(currentStep, 3)];
+  const CurrentStepIcon = stepIcons[Math.min(currentStep, 2)];
 
-  return <section className="audit-operation audit-workspace" data-step={currentStep}>
+  return <section className="audit-operation audit-workspace" data-step={shownStep}>
     <div className="audit-page-heading audit-workspace-heading">
       <div className="audit-workspace-title">
         {selectedAudit.plan_id
           ? <button className="audit-back-link" onClick={()=>{setPlanId(selectedAudit.plan_id);setTab('plan')}}><ArrowLeft size={15}/> Volver al plan</button>
           : <button className="audit-back-link" onClick={()=>setTab('inicio')}><ArrowLeft size={15}/> Todas las auditorías</button>}
-        <div className="audit-title-row"><h2>{selectedAudit.number}</h2><span className={`audit-state state-${selectedAudit.status.toLowerCase()}`}>{statusLabel(selectedAudit.status)}</span></div>
+        <div className="audit-title-row"><h2>{selectedAudit.number}</h2><span className={`audit-state state-${selectedAudit.status.toLowerCase()}`}>{shownStatus}</span></div>
         <div className="audit-meta-chips">
           <span><Warehouse size={14}/>{location?.name||'Almacén'}{sub?` · ${sub.name}`:''}</span>
           <span><CalendarDays size={14}/>{selectedAudit.period}</span>
@@ -819,36 +823,42 @@ export default function AuditOperations({
     </div>}
     {cancelOpen&&<AuditCancelDialog audit={selectedAudit} closed={isClosed}
       location={`${location?.name||'Almacén'}${sub?` · ${sub.name}`:''}`}
-      stage={statusLabel(selectedAudit.status)}
+      stage={shownStatus}
       progress={auditLines.length?`${liveCount.counted} de ${auditLines.length} productos contados`:'Sin productos'}
       onCancelled={auditCancelled} onClose={()=>setCancelOpen(false)}/>}
     <div className={`audit-stepper-wrap${isAnnulled?' annulled':''}`}>
       <ol className="audit-stepper">{(selectedAudit.plan_id?planWorkflowSteps:workflowSteps).map((label,index)=>{
-        const deferred=Boolean(selectedAudit.plan_id)&&index===1;
-        const completed=!deferred&&!isAnnulled&&(isClosed||index<currentStep);
-        const active=!isClosed&&!isAnnulled&&index===currentStep;
-        const Icon=deferred?Layers:stepIcons[index];
-        return <li key={label} className={`${completed?'completed':''} ${active?'active':''} ${deferred?'deferred':''}`} aria-current={active?'step':undefined}>
+        const completed=!isAnnulled&&(isClosed||index<shownStep);
+        const active=!isClosed&&!isAnnulled&&index===shownStep;
+        const Icon=stepIcons[index];
+        return <li key={label} className={`${completed?'completed':''} ${active?'active':''}`} aria-current={active?'step':undefined}>
           <span className="audit-step-number">{completed?<Check size={16}/>:<Icon size={16}/>}</span>
-          <div className="audit-step-text"><small>Paso {index+1}</small><b>{label}</b></div>
+          <div className="audit-step-text"><small>Paso {index+1}</small><b>{index===0&&secondCountOpen?'Segundo conteo':label}</b></div>
         </li>;
       })}</ol>
       <div className="audit-stepper-meter">
-        <ProgressMeter className="audit-stepper-progress" value={progress} markers={[25, 50, 75]} flow={!isClosed&&!isAnnulled} role="progressbar" aria-label="Avance de la auditoría" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}/>
+        <ProgressMeter className="audit-stepper-progress" value={progress} markers={[33.3, 66.7]} flow={!isClosed&&!isAnnulled} role="progressbar" aria-label="Avance de la auditoría" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}/>
         <b>{isAnnulled?'Anulada':<><AnimatedNumber value={progress}/>%</>}</b>
       </div>
     </div>
 
-    {currentStep===0&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>1. Conteo físico</h3>{isAnnulled&&<p>Solo lectura.</p>}</div></div><div className="audit-toolbar-actions">
+    {currentStep===0&&<section ref={countSection} className={`audit-stage${expanded?` is-expanded view-${countView}`:''}`} onFocus={rememberField}>
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>{expanded?`Conteo físico · ${selectedAudit.number}`:'1. Conteo físico'}</h3>{isAnnulled&&<p>Solo lectura.</p>}
+        {expanded&&<div className="audit-expanded-progress"><span><b>{liveCount.counted}</b> de {auditLines.length} contados</span><ProgressMeter className="audit-footer-meter" value={countedPct} aria-hidden="true"/><b>{Math.floor(countedPct)}%</b></div>}
+      </div></div><div className="audit-toolbar-actions">
+        {expanded&&<div className="audit-segmented audit-view-switch" role="group" aria-label="Columnas visibles">
+          {[['esencial','Esencial'],['completa','Completa']].map(([key,text])=><button key={key} type="button" className={countView===key?'selected':''}
+            aria-pressed={countView===key} onClick={()=>changeCountView(key)}>{text}</button>)}
+        </div>}
         {selectedAudit.status==='EN_PROCESO'&&<>
           <button type="button" className="primary audit-quick-button" onClick={openQuickCount} disabled={completingCount||!filteredLines.length}><Zap size={16}/> Conteo rápido</button>
           <button type="button" className="secondary audit-scan-button" onClick={() => setCameraOpen(true)} disabled={completingCount}><ScanLine size={16}/> Escanear</button>
           <button type="button" className="secondary" onClick={() => setAddProduct({ term: '', scanned: false })} disabled={completingCount}><PackagePlus size={16}/> Agregar producto</button>
         </>}
+        <ExpandButton expanded={expanded} onToggle={toggleExpanded}/>
       </div></div>
       <div className="audit-kpis"><AuditKpi icon={Gauge} label="ERI" value={`${liveCount.eri.toFixed(2)}%`} meter={liveCount.eri}/><AuditKpi icon={ListChecks} label="Contados" value={`${liveCount.counted} / ${auditLines.length}`} meter={countedPct} announce/><AuditKpi icon={Clock} label="Pendientes" value={liveCount.pending} tone="warn"/><AuditKpi icon={TrendingDown} label="Faltantes" value={liveCount.shortage} tone="bad"/><AuditKpi icon={TrendingUp} label="Excedentes" value={liveCount.surplus} tone="info"/><AuditKpi icon={PackageX} label="Fallados" value={liveCount.failed}/></div>
-      <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, familia, marca o serie"/></div><span className="audit-count-chip">{filteredLines.length} productos</span></div>
+      <div className="audit-count-tools"><div className="product-search"><Search size={17}/><input value={lineSearch} onChange={event=>{setLineSearch(event.target.value);setLinePage(1);setScanTarget(null)}} placeholder="Buscar código, descripción, línea, marca o serie"/></div><span className="audit-count-chip">{filteredLines.length} productos</span></div>
       <FilterChips label="Filtrar productos por estado de conteo" filters={countFilters} value={lineFilter} counts={lineFilterCounts}
         onChange={value=>{setLineFilter(value);setLinePage(1);setScanTarget(null)}}/>
       {scanTarget && <div className="audit-scan-match" role="status"><span className="audit-scan-match-icon"><ScanLine size={17}/></span><div><strong>{scanTarget.code} · {scanTarget.description}</strong></div></div>}
@@ -859,13 +869,14 @@ export default function AuditOperations({
       {quickLineId!=null
         ? <div className="audit-quick-placeholder"><Zap size={20}/><div><b>Conteo rápido en curso</b></div></div>
         : <>
-      <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
+      {/* Ampliado, la paginación va en la barra inferior; una toma anulada no tiene esa barra. */}
+      {(!expanded||isAnnulled)&&<PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>}
       <div className="table-wrap audit-table audit-count-table"><table><thead><tr><th>Producto</th><th>Sistema</th><th>Físico</th><th>Diferencia</th><th>Condición</th><th>Estado físico</th><th>Motivo</th><th>Ubicación</th><th>Lote</th><th>Notas</th><th>Acciones</th><th><span className="sr-only">Guardar</span></th></tr></thead><tbody>{visibleLines.map(line=>
         <AuditCountRow key={line.id} line={line} disabled={selectedAudit.status!=='EN_PROCESO'} selected={selectedLine===line.id}
           draft={countDrafts.get(line.id)} onDraftChange={updateCountDraft} setError={setError} countLine={countLine}
           onLabel={openLabel} queuedLabels={queuedByLine.get(line.id) || 0} fallbackLocation={fallbackLocation} onChangeFamily={openFamilyChange}/>
       )}{!filteredLines.length&&<tr className="audit-empty-row"><td colSpan="12"><div className="audit-empty-state"><Search size={22}/><b>No hay productos para mostrar.</b></div></td></tr>}</tbody></table></div>
-      <PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage} hideWhenSingle/>
+      {!expanded&&<PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage} hideWhenSingle/>}
       </>}
       {quickLineId!=null && selectedAudit.status === 'EN_PROCESO' &&
         <AuditQuickCount lines={filteredLines} lineId={quickLineId} onNavigate={setQuickLineId} drafts={countDrafts} onDraftChange={updateCountDraft}
@@ -878,7 +889,7 @@ export default function AuditOperations({
           onAdd={addProductToCount} onRegisterNew={openRegisterNew}
           onGoToLine={line => { setAddProduct(null); focusCountLine(line, auditLines); }} onClose={() => setAddProduct(null)}/>}
       {registerOpen && selectedAudit.status === 'EN_PROCESO' &&
-        <AuditProductForm initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
+        <AuditProductForm auditId={selectedAudit.id} initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
       {cameraOpen && selectedAudit.status === 'EN_PROCESO' &&
         <InventoryScanner onScan={selectScannedProduct} onClose={() => setCameraOpen(false)}/>}
       {familyTarget && labelsEnabled && <AuditFamilyChange key={familyTarget.id} line={familyTarget} lastSku={auditLines.length === 1}
@@ -891,31 +902,25 @@ export default function AuditOperations({
       {printItems && <AuditLabelPrintJob items={printItems.items} settings={printItems.settings} onPrinted={labelsPrinted}
         onFailed={message => { setPrintItems(null); setError(message); }}/>}
       {!isAnnulled&&<div className="audit-action-footer audit-sticky-footer">
-        <div className="audit-footer-status">
+        {expanded?<PaginationControls page={currentLinePage} pageSize={AUDIT_LINES_PER_PAGE} totalItems={filteredLines.length} onPageChange={setLinePage}/>
+        :<div className="audit-footer-status">
           <div className="audit-footer-figure"><b><AnimatedNumber value={liveCount.counted}/></b><small>de {auditLines.length}</small></div>
           <div className="audit-footer-text"><ProgressMeter className="audit-footer-meter" value={countedPct} flow={selectedAudit.status==='EN_PROCESO'} aria-hidden="true"/><span>{liveCount.pending?`${liveCount.pending} productos pendientes`:auditLines.length?'Conteo completo':'No hay productos en esta auditoría'}</span></div>
-        </div>
+        </div>}
         <button className="primary" disabled={!auditLines.length||selectedAudit.status!=='EN_PROCESO'||completingCount} onClick={completeCount}>{completingCount?'Guardando conteo...':<>Completar conteo y continuar <ArrowRight size={16}/></>}</button>
       </div>}
     </section>}
 
-    {currentStep===1&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>2. Evaluación de almacenes</h3></div></div>{activeEvaluation&&<span className="audit-evaluation-score"><CircleCheck size={15}/> Guardada · {Number(activeEvaluation.score_percent).toFixed(1)}%</span>}</div>
-      <form className="audit-evaluation-form" onSubmit={saveEvaluation}>
-        <div className="audit-evaluation-meta"><span><Warehouse size={14}/>Almacén: <b>{location?.name||'—'}{sub?` / ${sub.name}`:''}</b></span><span><UserRound size={14}/>Auditor: <b>{selectedAudit.responsible}</b></span><span><CalendarDays size={14}/>Periodo: <b>{selectedAudit.period}</b></span></div>
-        <div className="audit-evaluation-result">
-          <div><span>Resultado de la evaluación</span><small>Promedio {(evaluationPct / 20).toFixed(1)} de 5 · {scoreLabels[Math.min(5, Math.max(1, Math.round(evaluationPct / 20)))]}</small></div>
-          <strong>{evaluationPct.toFixed(1)}%</strong>
-          <div className="audit-evaluation-meter" aria-hidden="true"><span style={{width:`${evaluationPct}%`}}/></div>
-        </div>
-        <AuditEvaluationCriteria scores={evaluationScores} setScores={setEvaluationScores} name={selectedAudit.id} evidence={labelEvidence}/>
-        <label className="field audit-evaluation-notes"><span>Observaciones de la evaluación</span><textarea rows="3" value={evaluationNotes} onChange={event=>setEvaluationNotes(event.target.value)}/></label>
-        <div className="audit-action-footer audit-sticky-footer"><span>{activeEvaluation?'Evaluación guardada':'Guarda la evaluación para continuar'}</span><div><button className="secondary" type="submit"><Save size={16}/> Guardar evaluación</button><button className="primary" type="button" disabled={!activeEvaluation} onClick={continueToReconciliation}>Continuar a conciliación <ArrowRight size={16}/></button></div></div>
-      </form>
-    </section>}
+    {secondCountOpen&&<AuditSecondCount key={selectedAudit.id} audit={selectedAudit} info={secondCount} lines={auditLines} productById={productById}
+      readOnly={foreignLine} startExpanded={secondExpanded} onReload={reloadSecondCount} onCompleted={secondCountCompleted} setError={setError}/>}
+    {!secondCountOpen&&currentStep>=1&&!isAnnulled&&<SecondCountPanel key={selectedAudit.id} info={secondCount} lines={auditLines}
+      readOnly={foreignLine} busy={startingSecond}
+      onStart={()=>{setSecondExpanded(false);startSecondCount();}}/>}
+    {secondPrompt===selectedAudit.id&&secondCount?.status==='DISPONIBLE'&&<SecondCountPrompt info={secondCount} lines={auditLines}
+      busy={startingSecond} onAccept={startSecondCount} onDecline={declineSecondCount}/>}
 
-    {currentStep===2&&<section className="audit-stage">
-      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>3. Conciliación</h3></div></div><span className="audit-evaluation-score"><ClipboardCheck size={15}/> {selectedAudit.plan_id?'Evaluación al cierre del plan':auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}% evaluación`:'Evaluación anterior'}</span></div>
+    {!secondCountOpen&&currentStep===1&&<section ref={recon.section} className={`audit-stage recon-stage${recon.expanded?' is-expanded':''}`} onFocus={recon.rememberField}>
+      <div className="audit-stage-heading"><div className="audit-heading-main"><span className="audit-heading-icon"><CurrentStepIcon size={19}/></span><div><h3>{recon.expanded?`Conciliación · ${selectedAudit.number}`:'2. Conciliación'}</h3></div></div><div className="audit-toolbar-actions"><ExpandButton expanded={recon.expanded} onToggle={recon.toggle}/></div></div>
       <div className="audit-kpis"><AuditKpi icon={Gauge} label="ERI" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`} meter={Number(auditSummary?.eri||0)}/><AuditKpi icon={CircleCheck} label="Exactos" value={auditSummary?.perfect_lines||0} tone="good"/><AuditKpi icon={TrendingDown} label="Faltantes" value={auditSummary?.shortage_lines||0} tone="bad"/><AuditKpi icon={TrendingUp} label="Excedentes" value={auditSummary?.surplus_lines||0} tone="info"/><AuditKpi icon={PackageX} label="Fallados" value={auditSummary?.factory_failure_lines||0}/></div>
       <h4 className="audit-subheading"><Scale size={16}/> Valorizado de diferencias</h4><ValuationTable valuation={valuation}/>
       <h4 className="audit-subheading"><ListChecks size={16}/> Decisiones por producto</h4>
@@ -927,16 +932,17 @@ export default function AuditOperations({
       <div className="audit-action-footer audit-sticky-footer"><span>{editingReconciliationLine!==null?'Guarda o cancela la edición activa para continuar.':''}</span><button className="primary" disabled={editingReconciliationLine!==null} onClick={prepareClose}>Completar conciliación <ArrowRight size={16}/></button></div>
     </section>}
 
-    {currentStep>=3&&<section className="audit-stage">
+    {currentStep>=2&&<section className="audit-stage">
       <div className="audit-stage-heading">
-        <div className="audit-heading-main"><span className="audit-heading-icon">{isClosed?<ShieldCheck size={19}/>:<Lock size={19}/>}</span><div><h3>{isClosed ? '4. Cierre completado' : '4. Cierre y valorizado'}</h3></div></div>
+        <div className="audit-heading-main"><span className="audit-heading-icon">{isClosed?<ShieldCheck size={19}/>:<Lock size={19}/>}</span><div><h3>{isClosed ? '3. Cierre completado' : '3. Cierre y valorizado'}</h3></div></div>
         {isClosed && <div className="audit-toolbar-actions">
+          {!selectedAudit.plan_id&&<button type="button" className="secondary" onClick={()=>onEvaluate({audit_id:selectedAudit.id})}><ClipboardCheck size={16}/>{auditSummary?.evaluation ? 'Ver evaluación' : 'Evaluar almacén'}</button>}
           <button type="button" className="secondary" onClick={exportReconciliationExcel} disabled={exportingExcel}><FileSpreadsheet size={16}/>{exportingExcel ? 'Generando Excel…' : 'Descargar Excel conciliado'}</button>
           <button type="button" className="primary" onClick={exportAuditPdf} disabled={generatingPdf}><FileText size={16}/>{generatingPdf ? 'Generando informe…' : 'Descargar informe PDF'}</button>
         </div>}
       </div>
       {!valuation.complete&&<div className="audit-valuation-warning"><AlertCircle size={17}/><div><b>Valorizado incompleto</b><span>Completa los costos unitarios faltantes para cerrar la auditoría.</span></div></div>}
-      <div className="audit-kpis audit-closure-kpis"><AuditKpi icon={Gauge} label="ERI final" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`} meter={Number(auditSummary?.eri||0)}/><AuditKpi icon={ClipboardCheck} label="Evaluación de almacén" value={auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}%`:'Sin evaluación'} meter={auditSummary?.evaluation?Number(auditSummary.evaluation.score_percent):undefined}/><AuditKpi icon={ListChecks} label="Productos conciliados" value={`${auditSummary?.counted||0} / ${auditSummary?.lines||0}`} meter={auditSummary?.lines?auditSummary.counted/auditSummary.lines*100:undefined}/></div>
+      <div className="audit-kpis audit-closure-kpis"><AuditKpi icon={Gauge} label="ERI final" value={`${Number(auditSummary?.eri||0).toFixed(2)}%`} meter={Number(auditSummary?.eri||0)}/>{isClosed&&!selectedAudit.plan_id&&<AuditKpi icon={ClipboardCheck} label="Evaluación de almacén" value={auditSummary?.evaluation?`${Number(auditSummary.evaluation.score_percent).toFixed(1)}%`:'Pendiente'} meter={auditSummary?.evaluation?Number(auditSummary.evaluation.score_percent):undefined}/>}<AuditKpi icon={ListChecks} label="Productos conciliados" value={`${auditSummary?.counted||0} / ${auditSummary?.lines||0}`} meter={auditSummary?.lines?auditSummary.counted/auditSummary.lines*100:undefined}/></div>
       <h4 className="audit-subheading"><Scale size={16}/> Valorizado por moneda</h4>
       <ValuationTable valuation={valuation}/>
       {!valuation.complete&&selectedAudit.status==='CIERRE'&&<div className="audit-missing-costs"><p><b>Productos sin costo:</b> {valuation.unvalued_lines?.map(item=>item.code).join(', ')}</p><label className="secondary"><Upload size={16}/> Importar costos (.xlsx)<input type="file" accept=".xlsx" onChange={importMissingCosts}/></label></div>}
@@ -997,7 +1003,7 @@ function AuditReconciliationRow({line, onSave, onEditingChange, editingDisabled}
   return <tr className={`audit-line-${diffClass === 'negative' ? 'shortage' : diffClass === 'positive' ? 'surplus' : 'exact'}${editing ? ' is-editing' : ''}`}>
     <td data-label="Producto"><div className="audit-reconciliation-product"><b>{line.snapshot_code}</b><small>{line.snapshot_description}</small></div></td>
     <td data-label="Sistema" className="audit-num">{line.system_qty}</td>
-    <td data-label="Físico" className="audit-num">{line.physical_qty}</td>
+    <td data-label="Físico" className="audit-num">{line.physical_qty}{line.first_count_qty!=null&&<small className="second-previous">1.er conteo: {line.first_count_qty}</small>}</td>
     <td data-label="Diferencia">{editing
       ? <input type="number" step="any" aria-label={`Diferencia de ${line.snapshot_code}`} value={difference} onChange={event=>setDifference(event.target.value)} disabled={saving}/>
       : <b className={`stock-difference ${diffClass}`}>{line.difference>0?'+':''}{line.difference}</b>}</td>
@@ -1097,7 +1103,7 @@ function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError
 
   async function saveCount() {
     if (reason === 'OTROS' && !otherReason.trim()) {
-      setError('Especifica el motivo seleccionado como OTROS.');
+      setError('Especifica el motivo seleccionado como «Otros».');
       return;
     }
     const variance = varianceStatus(physicalQty, line.system_qty);
@@ -1117,13 +1123,13 @@ function AuditCountRow({line, disabled, selected, draft, onDraftChange, setError
     variance === 'Excedente' ? 'surplus' : variance === 'Conforme' ? 'exact' : 'pending';
 
   return <tr className={`audit-line-${varianceClass}${selected?' audit-row-selected':''}${countConfirmed?' is-confirmed':''}`}>
-    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><div className="audit-product-text"><b>{line.snapshot_code}</b><small>{line.snapshot_description}</small><small className="audit-product-family"><Layers size={11}/>{line.snapshot_family||'Sin familia'} · {line.snapshot_unit}</small>{Number(line.system_qty)===0&&<em className="audit-zero-badge">Sin stock en sistema</em>}{line.labels_printed>0&&<em className="audit-label-badge" title={`Motivo: ${labelReasonText(line.label_reason)||'—'}`}><Tag size={11}/> Etiquetado ×{line.labels_printed}</em>}</div></div></td>
+    <td data-label="Producto" className="audit-product-col"><div className="product-cell"><label className="audit-count-confirmation" title="Marcar conforme con el stock de sistema"><input id={`confirm-${line.id}`} type="checkbox" aria-label={`Marcar conforme para ${line.snapshot_code}`} checked={countConfirmed} disabled={disabled} onChange={toggleCountConfirmation}/><i aria-hidden="true"><Check size={13}/></i><span>Conforme</span></label><span className="product-avatar">{String(line.snapshot_code).slice(0,2).toUpperCase()}</span><div className="audit-product-text"><b>{line.snapshot_code}</b><small>{line.snapshot_description}</small><small className="audit-product-family"><Layers size={11}/>{line.snapshot_family||'Sin línea'} · {line.snapshot_unit}</small>{Number(line.system_qty)===0&&<em className="audit-zero-badge">Sin stock en sistema</em>}{line.labels_printed>0&&<em className="audit-label-badge" title={`Motivo: ${labelReasonText(line.label_reason)||'—'}`}><Tag size={11}/> Etiquetado ×{line.labels_printed}</em>}</div></div></td>
     <td data-label="Sistema" className="audit-num audit-system-qty">{line.system_qty}</td>
     <td data-label="Físico" className="audit-physical-col"><input id={`physical-${line.id}`} className="audit-physical-input" aria-label={`Conteo físico de ${line.snapshot_code}`} type="number" inputMode="decimal" min="0" step="any" placeholder="—" value={physicalQty} onChange={changePhysicalQty} onKeyDown={jumpToNextPhysical} disabled={disabled||countConfirmed}/></td>
     <td data-label="Diferencia">{difference==null?<span className="audit-variance pending">Pendiente</span>:<b className={`stock-difference ${difference<0?'negative':difference>0?'positive':'exact'}`}>{difference>0?'+':''}{difference}</b>}</td>
     <td data-label="Condición"><span className={`audit-variance ${varianceClass}`}>{variance}</span></td>
     <td data-label="Estado físico"><select aria-label={`Estado físico de ${line.snapshot_code}`} value={condition} onChange={event=>{setCondition(event.target.value);updateDraft({condition:event.target.value})}} disabled={disabled||countConfirmed}><option value="NORMAL">Normal</option><option value="FALLADO">Fallado</option></select></td>
-    <td data-label="Motivo"><select aria-label={`Motivo de ${line.snapshot_code}`} value={reason} onChange={event=>{setReason(event.target.value);updateDraft({reason:event.target.value})}} disabled={disabled||countConfirmed}><option value="">Sin diferencia</option>{reasons.map(option=><option key={option} value={option}>{reconciliationReasonLabel(option)}</option>)}</select>{reason==='OTROS'&&<input className="audit-other-reason" aria-label={`Motivo específico de ${line.snapshot_code}`} value={otherReason} onChange={event=>{setOtherReason(event.target.value);updateDraft({other_reason:event.target.value})}} placeholder="Especifica el motivo" disabled={disabled||countConfirmed}/>}</td>
+    <td data-label="Motivo" className={!difference&&!reason?'audit-reason-idle':undefined}><select aria-label={`Motivo de ${line.snapshot_code}`} value={reason} onChange={event=>{setReason(event.target.value);updateDraft({reason:event.target.value})}} disabled={disabled||countConfirmed}><option value="">Sin diferencia</option>{reasons.map(option=><option key={option} value={option}>{reconciliationReasonLabel(option)}</option>)}</select>{reason==='OTROS'&&<input className="audit-other-reason" aria-label={`Motivo específico de ${line.snapshot_code}`} value={otherReason} onChange={event=>{setOtherReason(event.target.value);updateDraft({other_reason:event.target.value})}} placeholder="Especifica el motivo" disabled={disabled||countConfirmed}/>}</td>
     <td data-label="Ubicación"><input aria-label={`Ubicación de ${line.snapshot_code}`} value={locationCode} maxLength={MAX_LOCATION}
       onChange={event=>updateDraft({location_code:event.target.value})}
       onKeyDown={event=>{ if (event.key==='Enter' && onLabel) { event.preventDefault(); onLabel(line); } }}
@@ -1154,30 +1160,6 @@ function jumpToNextPhysical(event) {
   target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
 }
 
-function PaginationControls({page, pageSize, totalItems, onPageChange, hideWhenSingle=false}) {
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const firstItem = totalItems ? (page - 1) * pageSize + 1 : 0;
-  const lastItem = Math.min(page * pageSize, totalItems);
-  if (hideWhenSingle && totalPages <= 1) return null;
-  return <div className={`audit-pagination${totalPages <= 1 ? ' single' : ''}`}>
-    <span>Mostrando <b>{firstItem}-{lastItem}</b> de <b>{totalItems}</b></span>
-    <div>
-      <button className="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}><ChevronLeft size={15}/> Anterior</button>
-      <span>Página {page} de {totalPages}</span>
-      <button className="secondary" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>Siguiente <ChevronRight size={15}/></button>
-    </div>
-  </div>;
-}
-
-function AuditKpi({label,value,tone='',announce=false,icon:Icon,meter}) {
-  const hasMeter = meter != null && Number.isFinite(Number(meter));
-  return <div className={`audit-kpi ${tone}`} aria-live={announce ? 'polite' : undefined} aria-atomic={announce || undefined}>
-    <span className="audit-kpi-label">{Icon && <i className="audit-kpi-icon" aria-hidden="true"><Icon size={15}/></i>}{label}</span>
-    <strong>{value}</strong>
-    {hasMeter && <ProgressMeter className="audit-kpi-meter" value={meter} aria-hidden="true"/>}
-  </div>;
-}
-
 function ValuationTable({valuation}) {
   const rows=valuation?.by_currency||[];
   const tone = value => Number(value) < 0 ? 'negative' : Number(value) > 0 ? 'positive' : 'exact';
@@ -1186,5 +1168,5 @@ function ValuationTable({valuation}) {
 
 function EventList({events,responsible}) {
   if (!events.length) return <div className="audit-event-list"><p className="audit-event-empty">Aún no hay eventos registrados.</p></div>;
-  return <div className="audit-event-list">{events.map(event=><div key={event.id}><span className="audit-event-dot"/><div><b>{event.action}</b><p>{event.details}</p><small>{event.actor||responsible} · {new Date(event.created_at).toLocaleString()}</small></div></div>)}</div>;
+  return <div className="audit-event-list">{events.map(event=><div key={event.id}><span className="audit-event-dot"/><div><b>{event.action}</b><p>{auditEventDetails(event.details)}</p><small>{event.actor||responsible} · {new Date(event.created_at).toLocaleString()}</small></div></div>)}</div>;
 }

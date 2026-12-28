@@ -6,7 +6,7 @@ import { ToneIcon } from './dashboardUi';
 import { Choice, SkuField, chipValue, placeNamer, useDismiss, usePeriod } from './dashboardFilters';
 import { statusGroup } from './dashboardControl';
 
-// Filtros del dashboard: ubicación (árbol con buscador), periodo, familia, moneda y más filtros, en una sola fila.
+// Filtros del dashboard: ubicación (árbol con buscador), periodo, línea, moneda y más filtros, en una sola fila.
 
 const SECONDARY = ['audit_id', 'responsible', 'status', 'category', 'sku', 'outcome'];
 const LISTS = ['warehouses', 'subwarehouses', 'periods', 'audits', 'families', 'categories', 'skus', 'responsible', 'statuses'];
@@ -192,7 +192,7 @@ function PeriodPicker({ filters, presets, onChange }) {
   </Dropdown>;
 }
 
-// ---------- Familia ----------
+// ---------- Línea ----------
 
 const FAMILY_LIMIT = 150;
 
@@ -203,13 +203,13 @@ function FamilyPicker({ value, families, onChange }) {
   const matches = term ? families.filter(name => fold(name).includes(term)) : families;
   const shown = matches.slice(0, FAMILY_LIMIT);
   const pick = next => { onChange(next); setOpen(false); };
-  return <Dropdown className="ii-dd-family" panelClass="ii-family-panel" label="Familia" open={open}
+  return <Dropdown className="ii-dd-family" panelClass="ii-family-panel" label="Línea" open={open}
     setOpen={next => { setOpen(next); if (next) setQuery(''); }} icon={<Tag size={16} aria-hidden="true"/>}
-    value={filled(value) ? value : 'Todas las familias'}>
-    <SearchBox value={query} onChange={setQuery} placeholder="Buscar familia"/>
+    value={filled(value) ? value : 'Todas las líneas'}>
+    <SearchBox value={query} onChange={setQuery} placeholder="Buscar línea"/>
     <ul className="ii-dd-list ii-dd-scroll">
       {!term && <li><button type="button" data-option aria-current={!filled(value) || undefined} onClick={() => pick('')}>
-        <span>Todas las familias</span>{!filled(value) && <Check size={16} strokeWidth={2.6} aria-hidden="true"/>}</button></li>}
+        <span>Todas las líneas</span>{!filled(value) && <Check size={16} strokeWidth={2.6} aria-hidden="true"/>}</button></li>}
       {shown.map(name => <li key={name}><button type="button" data-option aria-current={name === value || undefined} onClick={() => pick(name)}>
         <span>{name}</span>{name === value && <Check size={16} strokeWidth={2.6} aria-hidden="true"/>}</button></li>)}
       {!matches.length && <li className="ii-dd-empty">Sin coincidencias</li>}

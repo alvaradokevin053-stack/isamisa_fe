@@ -69,13 +69,13 @@ export function KpiRow({ view }) {
   return <div className="ii-kpi-row">
     <Tile title="Faltantes valorizados" value={finite(short.value) ? money(Number(short.value), currency) : '—'}
       history={short.history} color={palette.short}
-      sub={finite(short.value) ? `${plural(lines(short.lines), 'línea', 'líneas')} con faltante` : empty}>
+      sub={finite(short.value) ? `${plural(lines(short.lines), 'registro', 'registros')} con faltante` : empty}>
       {finite(short.value) && <Change item={short} kind="percent" better="down" currency={currency}
         emptyPrevious="El cierre anterior no tuvo faltantes valorizados"/>}
     </Tile>
     <Tile title="Excedentes valorizados" value={finite(over.value) ? money(Number(over.value), currency) : '—'}
       history={over.history} color={palette.over}
-      sub={finite(over.value) ? `${plural(lines(over.lines), 'línea', 'líneas')} con excedente` : empty}>
+      sub={finite(over.value) ? `${plural(lines(over.lines), 'registro', 'registros')} con excedente` : empty}>
       {finite(over.value) && <Change item={over} kind="percent" better="down" currency={currency}
         emptyPrevious="El cierre anterior no tuvo excedentes valorizados"/>}
     </Tile>

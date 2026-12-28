@@ -4,23 +4,10 @@ import AuditOperations from './AuditOperations';
 
 export default function AuditModule(props) {
   const [subwarehouses, setSubwarehouses] = useState([]);
-  const [evaluations, setEvaluations] = useState([]);
-
-  async function refreshEvaluations() {
-    try {
-      setEvaluations(await api('/api/warehouse-evaluations'));
-    } catch (error) {
-      props.setError(error.message);
-    }
-  }
 
   useEffect(() => {
     api('/api/subwarehouses').then(setSubwarehouses).catch(error => props.setError(error.message));
   }, [props.warehouses, props.setError]);
-
-  useEffect(() => {
-    refreshEvaluations();
-  }, []);
 
   return <section className="panel audit-module-shell">
     <AuditOperations
@@ -39,8 +26,8 @@ export default function AuditModule(props) {
       countLine={props.countLine}
       auditForm={props.auditForm}
       setAuditForm={props.setAuditForm}
-      evaluations={evaluations}
-      refreshEvaluations={refreshEvaluations}
+      initialPlanId={props.initialPlanId}
+      onEvaluate={props.onEvaluate}
       uploadFile={props.uploadFile}
       isAdmin={props.isAdmin}
       canSupervise={props.canSupervise}
