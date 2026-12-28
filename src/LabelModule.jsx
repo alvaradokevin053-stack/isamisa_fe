@@ -1,8 +1,9 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight, Check, ListPlus, MapPin, Minus, Plus, Printer, QrCode, RefreshCw, Ruler, Save, Search, Trash2, X
+  ArrowLeftRight, Check, ChevronLeft, ChevronRight, ClipboardList, ListPlus, MapPin, Minus, Plus, Printer, QrCode, RefreshCw, Ruler, Save, Search,
+  Trash2, Truck, X
 } from 'lucide-react';
-import { codeFromLabelText, getQrPayload } from './inventoryLabels';
+import { codeFromLabelText, getDispatchQrPayload, getQrPayload, labelCode } from './inventoryLabels';
 import {
   LABEL_STORAGE as STORAGE, LabelArtwork, LabelPrintSheet, mm, printWhenReady, qrImage, readStorage, useCalibration, useFontsSettled, useLabelFonts, writeStorage
 } from './labelPrint';
@@ -164,7 +165,7 @@ function searchProducts(items, query, family) {
   return { tokens, results: scored.map(entry => entry.item) };
 }
 
-function ProductSearch({ products, families, ready, loading, emptyMessage, queuedByCode, onAdd, onAddMany }) {
+function ProductSearch({ products, families, ready, loading, emptyMessage, placeholder, queuedByCode, onAdd, onAddMany }) {
   const [query, setQuery] = useState('');
   const [family, setFamily] = useState('');
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -172,7 +173,16 @@ function ProductSearch({ products, families, ready, loading, emptyMessage, queue
   const [notice, setNotice] = useState('');
   const deferredQuery = useDeferredValue(query);
   const listRef = useRef(null);
-  const { tokens, results } = useMemo(() => searchProducts(products, deferredQuery, family), [products, deferredQuery, family]);
+  // Un QR "código - descripción" escaneado se busca por su código.
+  const codeSet = useMemo(() => new Set(products.map(product => product.search.code)), [products]);
+  const resolveQuery = text => {
+    const raw = codeFromLabelText(text);
+    return (raw.includes(' - ') && labelCode(raw, candidate => codeSet.has(normalizeText(candidate)))) || raw;
+  };
+  const { tokens, results } = useMemo(() => searchProducts(products, resolveQuery(deferredQuery), family),
+    // resolveQuery depende solo de codeSet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [products, codeSet, deferredQuery, family]);
   const shown = results.slice(0, visible);
   const filtered = Boolean(deferredQuery.trim() || family);
 
@@ -195,7 +205,7 @@ function ProductSearch({ products, families, ready, loading, emptyMessage, queue
     } else if (event.key === 'Enter') {
       event.preventDefault();
       // Un lector de códigos escribe el SKU (o el QR de otra etiqueta) y pulsa Enter: se agrega y se limpia.
-      const code = normalizeText(codeFromLabelText(query));
+      const code = normalizeText(resolveQuery(query));
       const exact = products.find(item => item.search.code === code);
       if (exact) add(exact, { clear: true });
       else if (shown[active]) add(shown[active]);
@@ -222,7 +232,7 @@ function ProductSearch({ products, families, ready, loading, emptyMessage, queue
       <div className="label-search">
         <Search size={17}/>
         <input value={query} disabled={!ready} onChange={event => setQuery(event.target.value)} onKeyDown={keyDown}
-          placeholder={ready ? 'Ej.: SV0902, planos indep, cable 2.5' : 'Primero selecciona un almacén'}
+          placeholder={ready ? 'Ej.: SV0902, planos indep, cable 2.5' : placeholder}
           aria-label="Buscar productos" role="combobox" aria-expanded={ready && shown.length > 0}
           aria-controls="label-results" aria-activedescendant={activeId} autoComplete="off" spellCheck="false"/>
         {loading && <RefreshCw className="label-spin" size={16}/>}
@@ -267,9 +277,84 @@ function ProductSearch({ products, families, ready, loading, emptyMessage, queue
   </section>;
 }
 
+// Texto de búsqueda ya normalizado de un producto.
+function withSearch(product) {
+  const fields = [product.code, product.description, product.family, product.unit, product.brand, product.model, product.category, product.alternate_code]
+    .map(normalizeText).filter(Boolean);
+  const haystack = fields.join(' ');
+  return { ...product, search: { code: normalizeText(product.code), description: normalizeText(product.description), haystack, words: haystack.split(/\s+/) } };
+}
+
+// ---------- Tipo de etiqueta ----------
+// STOCK DE ALMACÉN: etiqueta de inventario con la ubicación del almacén. STOCK DE TRÁNSITO: mismos campos (almacén, subalmacén y
+// productos con stock vigente) más el N° de RQ, que va impreso en el recuadro de ubicación: el producto es de salida inmediata.
+// El tipo no se recuerda: cada vez que se abre el panel empieza en SELECCIONAR.
+const LABEL_TYPES = [
+  { id: 'stock', name: 'STOCK DE ALMACÉN', hint: 'Producto en stock · imprime su ubicación', Icon: MapPin },
+  { id: 'rq', name: 'STOCK DE TRÁNSITO', hint: 'Salida inmediata · imprime el N° de RQ', Icon: ClipboardList },
+  { id: 'dispatch', name: 'DESPACHOS', hint: 'Una etiqueta por bulto · destino, origen y N° de RQ', Icon: Truck }
+];
+const MAX_PACKAGES = 999;
+const todayText = () => new Date().toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+// DESPACHOS: la etiqueta de producto con otros títulos. BULTO n/N en el recuadro de SKU, el nombre del almacén de
+// DESTINO como descripción, ORIGEN (código) en el de U.M., el N° de RQ con título chico y letra menor que ORIGEN en el
+// de ubicación, y la fecha de emisión debajo del QR. Cada bulto lleva su propio QR.
+const DISPATCH_RQ_SCALE = 0.7;
+const DISPATCH_RQ_LABEL = 'N° RQ';
+function dispatchLayout(item, settings) {
+  const { dispatch, quantity } = item;
+  // Todos los bultos se miden con el número más ancho posible: así el «1/3» y el «3/3» salen del mismo tamaño.
+  const widest = String(quantity).replace(/\d/g, '8');
+  return computeLabelLayout({
+    ...settings, code: `${widest}/${widest}`, description: dispatch.destination.name,
+    unit: dispatch.origin.code, location: dispatch.rq, locationKind: 'rq', locationLabel: DISPATCH_RQ_LABEL, locationScale: DISPATCH_RQ_SCALE,
+    unitLabel: 'ORIGEN', heading: 'DESTINO', qrNote: true
+  });
+}
+function dispatchArt(item, bulto) {
+  const { dispatch, quantity } = item;
+  return {
+    code: `${bulto}/${quantity}`, unit: dispatch.origin.code, location: dispatch.rq, locationKind: 'rq', locationLabel: DISPATCH_RQ_LABEL,
+    // Fecha de emisión: la del día en que se imprime la etiqueta.
+    skuLabel: 'BULTO', unitLabel: 'ORIGEN', heading: 'DESTINO', qrNote: todayText(), qrAlt: `QR del bulto ${bulto} de ${quantity}`
+  };
+}
+// Textos del QR de cada etiqueta de la cola: uno por producto, o uno por bulto en un despacho.
+const itemPayloads = item => item.kind === 'dispatch'
+  ? Array.from({ length: item.quantity }, (_, index) => getDispatchQrPayload(item.dispatch, index + 1, item.quantity))
+  : [getQrPayload(item.product, item.location)];
+const RQ_MAX_LENGTH = 30;
+const rqText = value => String(value ?? '').toLocaleUpperCase('es-PE').slice(0, RQ_MAX_LENGTH);
+
+function LabelTypeSelect({ value, onChange }) {
+  const current = LABEL_TYPES.find(type => type.id === value);
+  return <div className={`label-type-row ${current ? '' : 'is-empty'}`}>
+    <label className="field label-type-field">
+      <span>Tipo de etiqueta</span>
+      <select value={current?.id || ''} onChange={event => onChange(event.target.value)} aria-invalid={!current ? 'true' : undefined}>
+        <option value="" disabled>SELECCIONAR</option>
+        {LABEL_TYPES.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+      </select>
+    </label>
+    <p className="label-type-hint">{current ? <><current.Icon size={14}/>{current.hint}</> : 'Elige qué vas a etiquetar para continuar.'}</p>
+  </div>;
+}
+
 // ---------- Módulo ----------
 export default function LabelModule({ warehouses, products, setError }) {
   const fontVersion = useLabelFonts();
+  const [labelType, setLabelType] = useState('');
+  const hasType = Boolean(labelType);
+  const [rqNumber, setRqNumber] = useState('');
+  const [destinationId, setDestinationId] = useState('');
+  const [packageCount, setPackageCount] = useState('1');
+  const [previewBulto, setPreviewBulto] = useState(1);
+  const [dispatchNotice, setDispatchNotice] = useState('');
+  const isRq = labelType === 'rq';
+  const isDispatch = labelType === 'dispatch';
+  const rqCode = rqNumber.trim();
+  const rqSequence = useRef(0);
   const [subwarehouses, setSubwarehouses] = useState([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [subwarehouseId, setSubwarehouseId] = useState('');
@@ -314,10 +399,23 @@ export default function LabelModule({ warehouses, products, setError }) {
   );
   const selectedWarehouse = activeWarehouses.find(warehouse => String(warehouse.id) === String(warehouseId));
   const selectedSubwarehouse = activeSubwarehouses.find(subwarehouse => String(subwarehouse.id) === String(subwarehouseId));
-  const location = selectedWarehouse ? {
+  const stockLocation = selectedWarehouse ? {
     code: selectedSubwarehouse?.code || selectedWarehouse.code,
     label: `${selectedWarehouse.code} · ${selectedWarehouse.name}${selectedSubwarehouse ? ` / ${selectedSubwarehouse.code} · ${selectedSubwarehouse.name}` : ''}`
   } : null;
+  // En una etiqueta de requerimiento el recuadro de ubicación lleva el N° de RQ; `place` guarda la ubicación de origen.
+  const location = isRq
+    ? (stockLocation && rqCode ? { kind: 'rq', code: rqCode, label: `RQ ${rqCode}`, place: stockLocation.code } : null)
+    : stockLocation;
+
+  // Despacho: origen (el almacén elegido), destino, N° de RQ y cantidad de bultos.
+  const destination = activeWarehouses.find(warehouse => String(warehouse.id) === String(destinationId));
+  const packages = Number(packageCount);
+  const packagesValid = Number.isInteger(packages) && packages >= 1 && packages <= MAX_PACKAGES;
+  const dispatchProblem = !selectedWarehouse ? 'Elige el almacén de origen.'
+    : !destination ? 'Elige el almacén de destino.'
+      : !rqCode ? 'Ingresa el N° de RQ.'
+        : !packagesValid ? `Indica de 1 a ${MAX_PACKAGES} bultos.` : '';
 
   useEffect(() => {
     if (!warehouseId) {
@@ -363,12 +461,7 @@ export default function LabelModule({ warehouses, products, setError }) {
         quantity: Number(line.quantity) || 0
       });
     }
-    return Array.from(unique.values()).map(product => {
-      const fields = [product.code, product.description, product.family, product.unit, product.brand, product.model, product.category, product.alternate_code]
-        .map(normalizeText).filter(Boolean);
-      const haystack = fields.join(' ');
-      return { ...product, search: { code: normalizeText(product.code), description: normalizeText(product.description), haystack, words: haystack.split(/\s+/) } };
-    });
+    return Array.from(unique.values()).map(withSearch);
   }, [inventory, catalogByCode]);
 
   const families = useMemo(() => [...new Set(inventoryProducts.map(product => product.family).filter(Boolean))]
@@ -376,17 +469,22 @@ export default function LabelModule({ warehouses, products, setError }) {
 
   const queuedByCode = useMemo(() => {
     const counts = new Map();
-    for (const item of queue) if (item.location.code === location?.code) counts.set(item.product.code, (counts.get(item.product.code) || 0) + item.quantity);
+    for (const item of queue) {
+      if (item.kind !== 'dispatch' && item.location.code === location?.code && (item.location.kind === 'rq') === isRq) {
+        counts.set(item.product.code, (counts.get(item.product.code) || 0) + item.quantity);
+      }
+    }
     return counts;
-  }, [queue, location?.code]);
+  }, [queue, location?.code, isRq]);
 
   // Diseño de cada producto de la cola (una vez por producto, no por copia).
   const layouts = useMemo(() => {
     const result = new Map();
     for (const item of queue) {
-      result.set(item.key, computeLabelLayout({
+      result.set(item.key, item.kind === 'dispatch' ? dispatchLayout(item, { width: size.width, height: size.height, frame }) : computeLabelLayout({
         width: size.width, height: size.height, frame,
-        code: item.product.code, description: item.product.description, unit: item.product.unit, location: item.location.code
+        code: item.product.code, description: item.product.description, unit: item.product.unit, location: item.location.code,
+        locationKind: item.location.kind
       }));
     }
     return result;
@@ -394,7 +492,7 @@ export default function LabelModule({ warehouses, products, setError }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue, size.width, size.height, frame, fontVersion]);
 
-  const qrPayloadKey = useMemo(() => [...new Set(queue.map(item => getQrPayload(item.product, item.location)))].join('\n'), [queue]);
+  const qrPayloadKey = useMemo(() => [...new Set(queue.flatMap(itemPayloads))].join('\n'), [queue]);
   useEffect(() => {
     let active = true;
     const payloads = qrPayloadKey ? qrPayloadKey.split('\n') : [];
@@ -414,7 +512,17 @@ export default function LabelModule({ warehouses, products, setError }) {
   const previewLayout = previewItem ? layouts.get(previewItem.key) : null;
   const previewScale = Math.min(3.2, 460 / (size.width * MM_TO_PX), 340 / (size.height * MM_TO_PX));
   const queuedCount = queue.reduce((total, item) => total + item.quantity, 0);
-  const qrReady = queue.every(item => qrCodes[getQrPayload(item.product, item.location)]);
+  const dispatchCount = queue.filter(item => item.kind === 'dispatch').length;
+  const productCount = queue.length - dispatchCount;
+  const qrReady = queue.every(item => itemPayloads(item).every(payload => qrCodes[payload]));
+  // Bulto que se ve en la vista previa de un despacho (1 a N).
+  const previewIsDispatch = previewItem?.kind === 'dispatch';
+  const shownBulto = previewIsDispatch ? Math.min(Math.max(1, previewBulto), previewItem.quantity) : 1;
+  const previewArt = !previewItem ? null : previewIsDispatch ? dispatchArt(previewItem, shownBulto) : {
+    code: previewItem.product.code, unit: previewItem.product.unit, location: previewItem.location.code, locationKind: previewItem.location.kind
+  };
+  const previewQr = !previewItem ? '' : qrCodes[previewIsDispatch
+    ? getDispatchQrPayload(previewItem.dispatch, shownBulto, previewItem.quantity) : getQrPayload(previewItem.product, previewItem.location)];
   const fontsReady = useFontsSettled();
   // La hoja de impresión se monta solo al imprimir: así no se mezcla con otra hoja (por ejemplo, la de prueba).
   const [printing, setPrinting] = useState(false);
@@ -423,18 +531,33 @@ export default function LabelModule({ warehouses, products, setError }) {
     printWhenReady().finally(() => setPrinting(false));
   }, [printing]);
   const calibration = useCalibration();
-  const canPrint = queue.length > 0 && qrReady && sizeValid && fontsReady && !generatorError;
+  const rqMissing = queue.some(item => item.location?.kind === 'rq' && !item.location.code.trim());
+  const canPrint = queue.length > 0 && qrReady && sizeValid && fontsReady && !generatorError && !rqMissing;
+
+  // Stock: una entrada por almacén/subalmacén y SKU. Requerimientos: una por N° de RQ y SKU; su clave no depende del
+  // RQ porque este se puede corregir en la cola.
+  const stockKey = product => `${warehouseId}:${subwarehouseId || 'main'}:${normalizeText(product.code)}`;
+  const sameLabel = (item, product) => item.kind === 'dispatch' ? false : isRq
+    ? item.location.kind === 'rq' && item.location.code.trim() === rqCode && normalizeText(item.product.code) === normalizeText(product.code)
+    : item.key === stockKey(product);
+  const newKey = product => {
+    if (!isRq) return stockKey(product);
+    rqSequence.current += 1;
+    return `rq:${rqSequence.current}`;
+  };
 
   function addProduct(product) {
     if (!location) return 0;
-    const key = `${warehouseId}:${subwarehouseId || 'main'}:${normalizeText(product.code)}`;
-    const existing = queue.find(item => item.key === key);
-    const copies = (existing?.quantity || 0) + 1;
-    setQueue(current => current.some(item => item.key === key)
-      ? current.map(item => item.key === key ? { ...item, quantity: item.quantity + 1 } : item)
-      : [...current, { key, product, location, quantity: 1 }]);
+    const existing = queue.find(item => sameLabel(item, product));
+    if (existing) {
+      setQueue(current => current.map(item => item.key === existing.key ? { ...item, quantity: item.quantity + 1 } : item));
+      setPreviewKey(existing.key);
+      return existing.quantity + 1;
+    }
+    const key = newKey(product);
+    setQueue(current => [...current, { key, product, location, quantity: 1 }]);
     setPreviewKey(key);
-    return copies;
+    return 1;
   }
 
   function addMany(items) {
@@ -442,11 +565,37 @@ export default function LabelModule({ warehouses, products, setError }) {
     setQueue(current => {
       const next = [...current];
       for (const product of items) {
-        const key = `${warehouseId}:${subwarehouseId || 'main'}:${normalizeText(product.code)}`;
-        if (!next.some(item => item.key === key)) next.push({ key, product, location, quantity: 1 });
+        if (!next.some(item => sameLabel(item, product))) next.push({ key: newKey(product), product, location, quantity: 1 });
       }
       return next;
     });
+  }
+
+  // Un despacho por RQ, origen y destino: si ya está en la cola, se actualiza su cantidad de bultos.
+  function addDispatch() {
+    if (dispatchProblem) return;
+    const dispatch = {
+      rq: rqCode, origin: { code: selectedWarehouse.code, name: selectedWarehouse.name },
+      destination: { code: destination.code, name: destination.name }
+    };
+    const existing = queue.find(item => item.kind === 'dispatch' && item.dispatch.rq === dispatch.rq
+      && item.dispatch.origin.code === dispatch.origin.code && item.dispatch.destination.code === dispatch.destination.code);
+    if (existing) {
+      setQueue(current => current.map(item => item.key === existing.key ? { ...item, quantity: packages, dispatch } : item));
+      setPreviewKey(existing.key);
+      setDispatchNotice(`Despacho ${dispatch.rq} actualizado: ${packages} ${packages === 1 ? 'bulto' : 'bultos'}.`);
+    } else {
+      rqSequence.current += 1;
+      const key = `dispatch:${rqSequence.current}`;
+      setQueue(current => [...current, { key, kind: 'dispatch', dispatch, quantity: packages }]);
+      setPreviewKey(key);
+      setDispatchNotice(`Despacho ${dispatch.rq} agregado: ${packages} ${packages === 1 ? 'etiqueta' : 'etiquetas'} en cola.`);
+    }
+    setPreviewBulto(1);
+  }
+
+  function setItemRq(key, value) {
+    setQueue(current => current.map(item => item.key === key ? { ...item, location: { ...item.location, code: rqText(value), label: `RQ ${rqText(value).trim()}` } } : item));
   }
 
   function setQuantity(key, value) {
@@ -460,12 +609,16 @@ export default function LabelModule({ warehouses, products, setError }) {
   }
 
   function clearQueue() {
-    if (queue.length > 1 && !window.confirm('¿Quitar todos los productos de la cola de impresión?')) return;
+    if (queue.length > 1 && !window.confirm('¿Quitar todo de la cola de impresión?')) return;
     setQueue([]);
     setPreviewKey('');
   }
 
-  const printLabels = queue.map(item => ({ ...item, layout: layouts.get(item.key), qr: qrCodes[getQrPayload(item.product, item.location)] }));
+  const printLabels = queue.map(item => item.kind === 'dispatch'
+    ? { key: item.key, pages: Array.from({ length: item.quantity }, (_, index) => ({
+      layout: layouts.get(item.key), art: dispatchArt(item, index + 1), qr: qrCodes[getDispatchQrPayload(item.dispatch, index + 1, item.quantity)]
+    })) }
+    : { ...item, layout: layouts.get(item.key), qr: qrCodes[getQrPayload(item.product, item.location)] });
 
   return <section className="panel label-module">
     <div className="label-module-heading">
@@ -476,9 +629,37 @@ export default function LabelModule({ warehouses, products, setError }) {
     <section className="label-step label-location-step" aria-labelledby="label-location-title">
       <header className="label-step-heading">
         <span className="label-step-number">1</span>
-        <div><h3 id="label-location-title">Ubicación</h3></div>
+        <div><h3 id="label-location-title">{!hasType ? 'Tipo de etiqueta' : isDispatch ? 'Tipo de etiqueta y datos del despacho'
+          : isRq ? 'Tipo de etiqueta, ubicación y N° de RQ' : 'Tipo de etiqueta y ubicación'}</h3></div>
       </header>
-      <div className="label-location-selectors">
+      <LabelTypeSelect value={labelType} onChange={setLabelType}/>
+      {!hasType ? null : isDispatch ? <div className="label-location-selectors label-dispatch-fields">
+        <label className="field">
+          <span>Almacén de origen</span>
+          <select value={warehouseId} onChange={event => { setWarehouseId(event.target.value); setSubwarehouseId(''); }}>
+            <option value="">Selecciona el origen</option>
+            {activeWarehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Almacén de destino</span>
+          <select value={destinationId} onChange={event => setDestinationId(event.target.value)}>
+            <option value="">Selecciona el destino</option>
+            {activeWarehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>N° de RQ</span>
+          <input value={rqNumber} onChange={event => setRqNumber(rqText(event.target.value))} maxLength={RQ_MAX_LENGTH}
+            placeholder="Ej.: RQ-000123" autoComplete="off" spellCheck="false"/>
+        </label>
+        <label className="field">
+          <span>Bultos</span>
+          <input type="number" inputMode="numeric" min="1" max={MAX_PACKAGES} step="1" value={packageCount}
+            aria-invalid={!packagesValid ? 'true' : undefined} onChange={event => setPackageCount(event.target.value)}/>
+        </label>
+      </div>
+      : <div className={`label-location-selectors ${isRq ? 'label-rq-fields' : ''}`}>
         <label className="field">
           <span>Almacén</span>
           <select value={warehouseId} onChange={event => { setWarehouseId(event.target.value); setSubwarehouseId(''); }}>
@@ -493,53 +674,114 @@ export default function LabelModule({ warehouses, products, setError }) {
             {activeSubwarehouses.map(subwarehouse => <option key={subwarehouse.id} value={subwarehouse.id}>{subwarehouse.code} · {subwarehouse.name}</option>)}
           </select>
         </label>
+        {isRq && <label className="field">
+          <span>N° de RQ</span>
+          <input value={rqNumber} onChange={event => setRqNumber(rqText(event.target.value))} maxLength={RQ_MAX_LENGTH}
+            placeholder="Ej.: RQ-000123" autoComplete="off" spellCheck="false"/>
+        </label>}
         {inventory
-          ? <div className="label-inventory-status">
-            <b><MapPin size={14}/> Ubicación en etiqueta: {location?.code}</b>
+          ? <div className={`label-inventory-status ${isRq && !rqCode ? 'is-warning' : ''}`}>
+            <b>{!isRq ? <><MapPin size={14}/> Ubicación en etiqueta: {location?.code}</>
+              : rqCode ? <><ClipboardList size={14}/> RQ en etiqueta: {rqCode}</> : 'Falta el N° de RQ'}</b>
             <span>Stock vigente v{inventory.version} · {inventory.products.toLocaleString('es-PE')} productos · {new Date(inventory.imported_at).toLocaleDateString('es-PE')}</span>
           </div>
           : inventoryError ? <div className="label-inventory-status is-warning"><b>Sin stock vigente</b><span>{inventoryError}</span></div> : null}
-      </div>
+      </div>}
     </section>
 
     <SizePicker draft={draft} setDraft={setDraft} size={size} savedSizes={savedSizes} setSavedSizes={setSavedSizes} frame={frame} setFrame={setFrame}/>
 
     <div className="label-workspace">
-      <ProductSearch products={inventoryProducts} families={families} ready={Boolean(inventory)} loading={inventoryLoading}
-        emptyMessage={!warehouseId ? 'Selecciona un almacén.' : inventoryLoading ? 'Cargando productos…' : inventoryError}
-        queuedByCode={queuedByCode} onAdd={addProduct} onAddMany={addMany}/>
+      {isDispatch
+        ? <section className="label-step label-dispatch-panel" aria-labelledby="label-dispatch-title">
+          <header className="label-step-heading">
+            <span className="label-step-number">3</span>
+            <div><h3 id="label-dispatch-title">Despacho</h3></div>
+          </header>
+          <dl className="label-dispatch-summary">
+            <div><dt>Destino</dt><dd>{destination ? `${destination.code} · ${destination.name}` : '—'}</dd></div>
+            <div><dt>Origen</dt><dd>{selectedWarehouse ? `${selectedWarehouse.code} · ${selectedWarehouse.name}` : '—'}</dd></div>
+            <div><dt>N° de RQ</dt><dd>{rqCode || '—'}</dd></div>
+            <div><dt>Bultos</dt><dd>{packagesValid ? `${packages} · ${packages === 1 ? 'una etiqueta' : `numeradas 1/${packages} a ${packages}/${packages}`}` : '—'}</dd></div>
+            <div><dt>Emisión</dt><dd>{todayText()}</dd></div>
+          </dl>
+          {dispatchProblem
+            ? <p className="label-dispatch-problem" role="status">{dispatchProblem}</p>
+            : <p className="label-search-notice" role="status" aria-live="polite">{dispatchNotice}</p>}
+          <button type="button" className="primary label-dispatch-add" disabled={Boolean(dispatchProblem)} onClick={addDispatch}>
+            <Truck size={16}/> Agregar despacho a la cola{packagesValid && !dispatchProblem ? ` · ${packages} ${packages === 1 ? 'etiqueta' : 'etiquetas'}` : ''}
+          </button>
+        </section>
+        : <ProductSearch products={inventoryProducts} families={families} ready={Boolean(hasType && inventory && location)} loading={hasType && inventoryLoading}
+          emptyMessage={!hasType ? 'Selecciona el tipo de etiqueta.' : !warehouseId ? 'Selecciona un almacén.' : inventoryLoading ? 'Cargando productos…'
+            : inventoryError || (isRq && !rqCode ? 'Ingresa el N° de RQ.' : '')}
+          placeholder={!hasType ? 'Primero selecciona el tipo de etiqueta' : !warehouseId || !inventory ? 'Primero selecciona un almacén' : 'Primero ingresa el N° de RQ'}
+          queuedByCode={queuedByCode} onAdd={addProduct} onAddMany={addMany}/>}
 
       <aside className="label-side">
         <section className="label-step label-preview-panel" aria-labelledby="label-preview-title">
           <header className="label-step-heading">
             <span className="label-step-number">4</span>
             <div><h3 id="label-preview-title">Vista previa e impresión</h3>
-              <p>{formatMm(size.width)} × {formatMm(size.height)} mm · {orientationOf(size.width, size.height)}{previewItem ? ` · ${previewItem.product.code}` : ''}</p></div>
+              <p>{formatMm(size.width)} × {formatMm(size.height)} mm · {orientationOf(size.width, size.height)}{previewItem
+                ? ` · ${previewIsDispatch ? `${previewItem.dispatch.rq} · bulto ${shownBulto} de ${previewItem.quantity}` : previewItem.product.code}` : ''}</p></div>
           </header>
           {previewItem && previewLayout
             ? <div className="label-preview-stage">
               <div className="label-preview-canvas" style={{ width: `${size.width * previewScale}mm`, height: `${size.height * previewScale}mm` }}>
                 <div className="label-preview-scaled" style={{ width: mm(size.width), height: mm(size.height), transform: `scale(${previewScale})` }}>
-                  <LabelArtwork layout={previewLayout} code={previewItem.product.code} unit={previewItem.product.unit} location={previewItem.location.code}
-                    qrCode={qrCodes[getQrPayload(previewItem.product, previewItem.location)]} logo={logo}/>
+                  <LabelArtwork layout={previewLayout} {...previewArt} qrCode={previewQr} logo={logo}/>
                 </div>
               </div>
             </div>
-            : <div className="label-empty label-preview-empty"><QrCode size={26}/>Agrega un producto para ver su etiqueta.</div>}
+            : <div className="label-empty label-preview-empty"><QrCode size={26}/>{isDispatch ? 'Agrega un despacho para ver sus etiquetas.' : 'Agrega un producto para ver su etiqueta.'}</div>}
+          {previewIsDispatch && previewItem.quantity > 1 && <div className="label-bulto-pager" role="group" aria-label="Bulto en vista previa">
+            <button type="button" className="secondary compact-btn" disabled={shownBulto <= 1} onClick={() => setPreviewBulto(shownBulto - 1)}
+              aria-label="Bulto anterior"><ChevronLeft size={15}/></button>
+            <span>Bulto {shownBulto} de {previewItem.quantity}</span>
+            <button type="button" className="secondary compact-btn" disabled={shownBulto >= previewItem.quantity} onClick={() => setPreviewBulto(shownBulto + 1)}
+              aria-label="Bulto siguiente"><ChevronRight size={15}/></button>
+          </div>}
           {generatorError && <p className="label-error" role="alert">{generatorError}</p>}
         </section>
 
         <section className="label-step label-queue-panel" aria-labelledby="label-queue-title">
           <div className="label-queue-heading">
             <div><h3 id="label-queue-title">Cola de impresión</h3>
-              <span>{queuedCount} {queuedCount === 1 ? 'etiqueta' : 'etiquetas'} · {queue.length} {queue.length === 1 ? 'producto' : 'productos'}</span></div>
+              <span>{[`${queuedCount} ${queuedCount === 1 ? 'etiqueta' : 'etiquetas'}`,
+                (productCount || !dispatchCount) && `${productCount} ${productCount === 1 ? 'producto' : 'productos'}`,
+                dispatchCount && `${dispatchCount} ${dispatchCount === 1 ? 'despacho' : 'despachos'}`].filter(Boolean).join(' · ')}</span></div>
             {queue.length > 0 && <button type="button" className="secondary compact-btn" onClick={clearQueue}><Trash2 size={14}/> Vaciar</button>}
           </div>
           {queue.length
-            ? <ul className="label-queue-list">{queue.map(item => <li className={`label-queue-item ${previewItem?.key === item.key ? 'active' : ''}`} key={item.key}>
-              <button type="button" className="label-queue-product" onClick={() => setPreviewKey(item.key)} aria-pressed={previewItem?.key === item.key}>
-                <b>{item.product.description || item.product.code}</b><small>{item.product.code} · {item.location.code}</small>
-              </button>
+            ? <ul className="label-queue-list">{queue.map(item => item.kind === 'dispatch'
+              ? <li className={`label-queue-item ${previewItem?.key === item.key ? 'active' : ''}`} key={item.key}>
+                <button type="button" className="label-queue-product" onClick={() => { setPreviewKey(item.key); setPreviewBulto(1); }} aria-pressed={previewItem?.key === item.key}>
+                  <b><Truck size={12}/> {item.dispatch.destination.code} · {item.dispatch.destination.name}</b>
+                  <small>{item.dispatch.rq} · desde {item.dispatch.origin.code} · {item.quantity} {item.quantity === 1 ? 'bulto' : 'bultos'}</small>
+                </button>
+                <div className="label-quantity" role="group" aria-label={`Bultos del despacho ${item.dispatch.rq}`}>
+                  <button type="button" onClick={() => setQuantity(item.key, item.quantity - 1)} disabled={item.quantity <= 1} aria-label="Un bulto menos"><Minus size={13}/></button>
+                  <input type="number" min="1" max={MAX_PACKAGES} value={item.quantity} onChange={event => setQuantity(item.key, event.target.value)} aria-label={`Bultos del despacho ${item.dispatch.rq}`}/>
+                  <button type="button" onClick={() => setQuantity(item.key, item.quantity + 1)} aria-label="Un bulto más"><Plus size={13}/></button>
+                </div>
+                <button type="button" className="label-remove-button" onClick={() => removeProduct(item.key)} aria-label={`Quitar el despacho ${item.dispatch.rq}`}><Trash2 size={15}/></button>
+              </li>
+              : <li className={`label-queue-item ${previewItem?.key === item.key ? 'active' : ''}`} key={item.key}>
+              {item.location.kind === 'rq'
+                ? <div className="label-queue-main">
+                  <button type="button" className="label-queue-product" onClick={() => setPreviewKey(item.key)} aria-pressed={previewItem?.key === item.key}>
+                    <b>{item.product.description || item.product.code}</b><small>{item.product.code}{item.location.place ? ` · ${item.location.place}` : ''}</small>
+                  </button>
+                  <label className="label-queue-rq"><ClipboardList size={12}/>
+                    <input value={item.location.code} onChange={event => setItemRq(item.key, event.target.value)} onFocus={() => setPreviewKey(item.key)}
+                      maxLength={RQ_MAX_LENGTH} placeholder="N° de RQ" aria-label={`N° de RQ de ${item.product.code}`}
+                      aria-invalid={!item.location.code.trim() ? 'true' : undefined} autoComplete="off" spellCheck="false"/>
+                  </label>
+                </div>
+                : <button type="button" className="label-queue-product" onClick={() => setPreviewKey(item.key)} aria-pressed={previewItem?.key === item.key}>
+                  <b>{item.product.description || item.product.code}</b><small>{item.product.code} · {item.location.code}</small>
+                </button>}
               <div className="label-quantity" role="group" aria-label={`Copias de ${item.product.code}`}>
                 <button type="button" onClick={() => setQuantity(item.key, item.quantity - 1)} disabled={item.quantity <= 1} aria-label="Una copia menos"><Minus size={13}/></button>
                 <input type="number" min="1" max="999" value={item.quantity} onChange={event => setQuantity(item.key, event.target.value)} aria-label={`Cantidad de copias para ${item.product.code}`}/>
@@ -552,6 +794,7 @@ export default function LabelModule({ warehouses, products, setError }) {
             <Printer size={16}/> Imprimir {queuedCount ? `${queuedCount} ${queuedCount === 1 ? 'etiqueta' : 'etiquetas'}` : ''}
           </button>
           {!sizeValid && queue.length > 0 && <p className="label-error">Corrige la medida para imprimir.</p>}
+          {rqMissing && <p className="label-error">Completa el N° de RQ de cada producto para imprimir.</p>}
           {sizeValid && <PrintChecklist width={size.width} height={size.height}/>}
           <PrinterCalibration width={size.width} height={size.height} disabled={!sizeValid}/>
         </section>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiUrl } from '../api';
 import InventoryScanner from '../InventoryScanner';
+import { labelCode } from '../inventoryLabels';
 import { LINE_STATE, dateOnly, dateTime, docLabel, duration, nd, post, put, qty, rq } from './rqModel';
 import {
   Dialog, Empty, EvidenceButton, EvidenceGallery, Field, InfoGrid, LiveTimer, PriorityBadge, Progress, ReasonDialog, Section, Segmented,
@@ -122,7 +123,10 @@ function PickingForm({ id, ctx, onBack }) {
 
   const onScan = useCallback(value => {
     const text = String(value || '').trim();
-    const match = (data?.lines || []).find(line => line.code === text) || (data?.lines || []).find(line => text.includes(line.code));
+    const pickingLines = data?.lines || [];
+    // Etiqueta "código - descripción": primero se busca por su código, así la descripción no confunde la línea.
+    const labeled = text.includes(' - ') ? labelCode(text, candidate => pickingLines.some(line => line.code === candidate)) : null;
+    const match = pickingLines.find(line => line.code === (labeled || text)) || pickingLines.find(line => text.includes(line.code));
     if (!match) return `El código ${text} no corresponde a ninguna línea de este picking.`;
     setScanner(false);
     setFilter('TODOS'); setSearch('');

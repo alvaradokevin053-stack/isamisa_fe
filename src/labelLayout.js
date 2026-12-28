@@ -124,7 +124,18 @@ function boxText(box, pad) {
   return { x: box.x + pad, y: box.y + pad, width: Math.max(0.5, box.width - pad * 2), height: Math.max(0.5, box.height - pad * 2) };
 }
 
-export function computeLabelLayout({ width, height, code, description, unit, location, frame = true }) {
+// Espacio entre el ícono y el texto del recuadro de ubicación: 7 % de su ancho interior (`gap: 7%` en labels.css).
+const LOCATION_GAP = 0.07;
+const innerPad = (box, stroke) => Math.max(stroke * 2, box.height * 0.12);
+
+// `locationKind` 'rq': el recuadro lleva el N° de RQ y se ensancha lo que necesite (hasta donde lo permite U.M.).
+// `unitLabel`: título del recuadro de U.M. (en despachos, ORIGEN). `heading`: título sobre la descripción (en despachos,
+// DESTINO); se le reserva una línea arriba del texto. `qrNote`: deja una línea de texto debajo del QR (en despachos,
+// la fecha de emisión). `locationLabel`: el recuadro de ubicación lleva un título chico y el valor debajo, sin ícono,
+// como U.M. (en despachos, «N° RQ»); `locationScale` achica ese valor (1 = mismo tamaño que el de U.M.).
+// Con `heading`, la descripción puede crecer hasta llenar su espacio (el destino es lo principal del bulto).
+export function computeLabelLayout({ width, height, code, description, unit, location, locationKind, unitLabel = 'U.M.', heading = '',
+  qrNote = false, locationLabel = '', locationScale = 1, frame = true }) {
   const short = Math.min(width, height);
   const inset = frame ? clamp(short * 0.02, 0.4, 1.4) : 0;
   const stroke = clamp(short * 0.009, 0.22, 0.6);
@@ -182,10 +193,56 @@ export function computeLabelLayout({ width, height, code, description, unit, loc
     qr = { x: x0 + (W - size) / 2, y: qrTop + (available - size) / 2, width: size, height: size };
   }
 
+  // Línea debajo del QR: el QR se achica lo justo para dejarle espacio, centrado en su lugar.
+  let qrNoteBox = null;
+  if (qrNote) {
+    const size = round(clamp(qr.height * 0.1, 0.8, 4));
+    const shrink = size * 1.45;
+    const side = qr.height - shrink;
+    qrNoteBox = { x: qr.x, y: qr.y + side + size * 0.35, width: qr.width, size };
+    qr = { x: qr.x + shrink / 2, y: qr.y, width: side, height: side };
+  }
+  // Tamaño máximo del valor del recuadro de ubicación (fracción de su alto interior) y del ícono.
+  const locationMax = locationLabel ? 0.6 * locationScale : 0.62;
+  const pinFactor = locationLabel ? 0 : 0.72;
+
+  // N° de RQ: si no entra con su fuente más grande, el recuadro toma el ancho que U.M. no usa. Solo cuando ambos
+  // recuadros van lado a lado (horizontal y vertical); en la cuadrada cada uno ya ocupa todo el ancho.
+  if (locationKind === 'rq' && unitBox.y === locationBox.y) {
+    const space = locationBox.x - (unitBox.x + unitBox.width);
+    const total = locationBox.x + locationBox.width - unitBox.x;
+    const unitPad = innerPad(unitBox, stroke);
+    const unitInnerHeight = unitBox.height - unitPad * 2;
+    const unitSize = fitLine(unit || '—', { width: unitBox.width - unitPad * 2, maxSize: unitInnerHeight * 0.6, minSize: 0.8 });
+    const unitCaptionSize = clamp(unitInnerHeight * 0.26, 0.8, 5);
+    const unitNeed = Math.max(unitBox.height,
+      Math.max(textWidth(unit || '—', 800, unitSize), textWidth(unitLabel, 800, unitCaptionSize) * 1.02) / 0.97 + unitPad * 2 + stroke);
+    const locationPad = innerPad(locationBox, stroke);
+    const locationInnerHeight = locationBox.height - locationPad * 2;
+    const locationNeed = locationLabel
+      ? Math.max(textWidth(location || '—', 800, locationInnerHeight * locationMax),
+        textWidth(locationLabel, 800, clamp(locationInnerHeight * 0.26, 0.8, 5)) * 1.02) / 0.97 + locationPad * 2 + stroke
+      : (textWidth(location || '—', 800, locationInnerHeight * locationMax) / 0.97 + locationInnerHeight * pinFactor) / (1 - LOCATION_GAP)
+        + locationPad * 2;
+    const widened = Math.min(locationNeed, total - space - unitNeed);
+    if (widened > locationBox.width) {
+      unitBox = { ...unitBox, width: total - space - widened };
+      locationBox = { ...locationBox, x: unitBox.x + unitBox.width + space, width: widened };
+    }
+  }
+
   // SKU: título pequeño y código centrado.
   const skuInner = boxText(sku, Math.max(stroke * 2, sku.height * 0.1));
   const skuCaption = round(clamp(skuInner.height * 0.3, 0.9, 6));
   const skuValue = fitLine(code, { width: skuInner.width, maxSize: skuInner.height * 0.6, minSize: 0.8 });
+
+  // Título sobre la descripción (DESTINO en despachos): una línea reservada arriba del texto.
+  let headingBox = null;
+  if (heading) {
+    const size = round(clamp(text.height * 0.17, 0.8, 4.5));
+    headingBox = { x: text.x, y: text.y, width: text.width, size };
+    text = { ...text, y: text.y + size * 1.35, height: Math.max(0.5, text.height - size * 1.35) };
+  }
 
   // Descripción: barra a la izquierda y texto ajustado al espacio disponible.
   const accentWidth = clamp(short * 0.022, 0.5, 2);
@@ -193,34 +250,36 @@ export function computeLabelLayout({ width, height, code, description, unit, loc
   const block = fitBlock(String(description || 'PRODUCTO SIN DESCRIPCIÓN').toLocaleUpperCase('es-PE'), {
     width: text.x + text.width - textX,
     height: text.height,
-    maxSize: text.height / 2 / 1.06,
+    maxSize: heading ? text.height / 1.06 : text.height / 2 / 1.06,
     minSize: clamp(short * 0.035, 0.9, 2.2)
   });
   const blockHeight = block.lines.length * block.size * block.lineHeight;
 
   // U.M.: título y valor alineados a la izquierda.
-  const unitInner = boxText(unitBox, Math.max(stroke * 2, unitBox.height * 0.12));
+  const unitInner = boxText(unitBox, innerPad(unitBox, stroke));
   const unitCaption = round(clamp(unitInner.height * 0.26, 0.8, 5));
   const unitValue = fitLine(unit || '—', { width: unitInner.width, maxSize: unitInner.height * 0.6, minSize: 0.8 });
 
-  // Ubicación: ícono de pin y código.
-  const locationInner = boxText(locationBox, Math.max(stroke * 2, locationBox.height * 0.12));
-  const pinSize = round(Math.min(locationInner.height * 0.72, locationInner.width * 0.3));
+  // Ubicación (o N° de RQ): ícono y código. El texto usa el ancho que dejan el ícono y su separación, así nunca se corta.
+  const locationInner = boxText(locationBox, innerPad(locationBox, stroke));
+  const pinSize = round(Math.min(locationInner.height * pinFactor, locationInner.width * 0.3));
+  const locationCaption = locationLabel ? round(clamp(locationInner.height * 0.26, 0.8, 5)) : 0;
   const locationValue = fitLine(location || '—', {
-    width: locationInner.width - pinSize * 1.25, maxSize: locationInner.height * 0.62, minSize: 0.8
+    width: locationLabel ? locationInner.width : locationInner.width * (1 - LOCATION_GAP) - pinSize,
+    maxSize: locationInner.height * locationMax, minSize: 0.8
   });
 
   return {
     width, height, orientation, stroke: round(stroke), radius: round(radius),
     frame: frame ? { x: inset, y: inset, width: width - inset * 2, height: height - inset * 2, radius: round(radius * 1.6) } : null,
-    logo, rule, qr,
+    logo, rule, qr, heading: headingBox, qrNote: qrNoteBox,
     sku: { box: sku, caption: skuCaption, value: skuValue },
     description: {
       x: textX, y: text.y, size: block.size, lines: block.lines, lineHeight: block.lineHeight,
       accent: { x: text.x, y: text.y + block.size * 0.08, width: accentWidth, height: Math.max(0.5, blockHeight - block.size * 0.16) }
     },
     unit: { box: unitBox, caption: unitCaption, value: unitValue, padding: round(unitInner.x - unitBox.x) },
-    location: { box: locationBox, pin: pinSize, value: locationValue, padding: round(locationInner.x - locationBox.x) }
+    location: { box: locationBox, pin: pinSize, caption: locationCaption, value: locationValue, padding: round(locationInner.x - locationBox.x) }
   };
 }
 

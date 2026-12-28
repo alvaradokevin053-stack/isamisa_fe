@@ -20,6 +20,33 @@
 .label-inventory-status b { display: flex; align-items: center; gap: 5px; font-size: 12.5px; }
 .label-inventory-status.is-warning { border-color: #f3dfb5; background: #fffaf0; color: #8a5a00; }
 
+/* Tipo de etiqueta */
+.label-type-row { display: grid; grid-template-columns: minmax(240px, 1fr) 2.25fr; gap: 12px; align-items: end; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed #e3e9ef; }
+.label-type-field select { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #d6dee8; border-radius: 10px; background: #fff; color: var(--ink-strong); font: 800 12.5px Montserrat, sans-serif; letter-spacing: .02em; }
+.label-type-row.is-empty { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.label-type-field select[aria-invalid="true"] { color: var(--ink-faint); }
+.label-type-hint { display: flex; align-items: center; gap: 6px; min-height: 40px; margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.4; }
+.label-type-hint svg { flex: none; color: var(--mod); }
+@media (max-width: 700px) { .label-type-row { grid-template-columns: minmax(0, 1fr); } .label-type-hint { min-height: 0; } }
+.label-location-selectors.label-rq-fields { grid-template-columns: 1fr 1fr 1fr 1.25fr; }
+.label-location-selectors.label-dispatch-fields { grid-template-columns: 1.2fr 1.2fr 1fr .6fr; }
+@media (max-width: 1100px) { .label-location-selectors.label-rq-fields, .label-location-selectors.label-dispatch-fields { grid-template-columns: 1fr 1fr; } }
+
+/* Despacho */
+.label-dispatch-panel { display: grid; align-content: start; gap: 12px; }
+.label-dispatch-panel .label-step-heading { margin-bottom: 2px; }
+.label-dispatch-summary { display: grid; gap: 0; margin: 0; border: 1px solid #e3e9ef; border-radius: 12px; overflow: hidden; }
+.label-dispatch-summary div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 13px; border-bottom: 1px solid #edf1f5; }
+.label-dispatch-summary div:last-child { border-bottom: 0; }
+.label-dispatch-summary dt { color: var(--ink-muted); font-size: 11px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.label-dispatch-summary dd { margin: 0; overflow: hidden; color: var(--ink-strong); font-size: 12.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.label-dispatch-summary div:first-child dd { font-size: 14px; font-weight: 800; }
+.label-dispatch-problem { margin: 0; padding: 8px 12px; border: 1px solid #f3dfb5; border-radius: 10px; background: #fffaf0; color: #8a5a00; font-size: 12px; font-weight: 650; }
+.label-dispatch-add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; }
+.label-bulto-pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; color: var(--ink); font-size: 12px; font-weight: 700; }
+.label-queue-product b svg { vertical-align: -1px; }
+.label-location-selectors input { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #d6dee8; border-radius: 10px; background: #fff; color: var(--ink); font: 700 12.5px Montserrat, sans-serif; letter-spacing: .02em; }
+
 /* Medida */
 .label-size-groups { display: flex; flex-wrap: wrap; gap: 14px 22px; }
 .label-size-group { display: grid; gap: 7px; }
@@ -119,6 +146,11 @@
 .label-queue-product { display: grid; flex: 1; gap: 3px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .label-queue-product b { overflow: hidden; color: var(--ink-strong); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .label-queue-product small { color: var(--ink-muted); font-size: 11px; }
+.label-queue-main { display: grid; flex: 1; gap: 5px; min-width: 0; }
+.label-queue-rq { display: flex; align-items: center; gap: 5px; max-width: 190px; padding: 0 8px; border: 1px solid #d6dee8; border-radius: 8px; background: #fff; color: var(--ink-muted); }
+.label-queue-rq:focus-within { border-color: var(--mod); }
+.label-queue-rq input { width: 100%; min-width: 0; height: 26px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--ink-strong); font: 700 11px Montserrat, sans-serif; }
+.label-queue-rq:has(input[aria-invalid="true"]) { border-color: #e7a3a8; background: #fff6f6; }
 .label-quantity { display: flex; align-items: center; overflow: hidden; border: 1px solid #d6dee8; border-radius: 9px; background: #fff; }
 .label-quantity button { display: grid; place-items: center; width: 26px; height: 30px; padding: 0; border: 0; background: transparent; color: var(--mod); cursor: pointer; }
 .label-quantity button:hover:not(:disabled) { background: var(--mod-soft); }
@@ -144,10 +176,14 @@
 .label-unit { align-items: flex-start; gap: 6%; }
 .label-location { flex-direction: row; align-items: center; justify-content: flex-start; gap: 7%; }
 .label-location svg { flex: none; color: #000; }
+.label-location.label-location-titled { flex-direction: column; align-items: flex-start; justify-content: center; gap: 6%; }
 .label-rule { background: #000; }
 .label-accent { background: #000; }
 .label-description { font-weight: 800; letter-spacing: -.005em; white-space: nowrap; }
 .label-description span { display: block; }
+.label-heading { display: flex; justify-content: space-between; gap: 6%; font-weight: 800; line-height: 1; letter-spacing: .06em; white-space: nowrap; }
+.label-heading span:last-child:not(:first-child) { font-weight: 700; letter-spacing: .02em; }
+.label-qr-note { font-weight: 700; line-height: 1; letter-spacing: .02em; text-align: center; white-space: nowrap; }
 .label-qr { display: block; object-fit: contain; image-rendering: pixelated; }
 .label-qr-pending { display: grid; place-items: center; border: 1px dashed #999; color: #999; }
 .label-qr-pending svg { width: 40%; height: 40%; }
@@ -160,7 +196,7 @@
 @media (max-width: 700px) {
   .label-module { padding: 14px; }
   .label-step { padding: 13px; }
-  .label-location-selectors, .label-search-bar { grid-template-columns: minmax(0, 1fr); }
+  .label-location-selectors, .label-location-selectors.label-rq-fields, .label-location-selectors.label-dispatch-fields, .label-search-bar { grid-template-columns: minmax(0, 1fr); }
   .label-size-options button { flex: 1; min-width: 130px; }
   .label-dimension input { width: 104px; }
   .label-preview-stage { justify-content: flex-start; }

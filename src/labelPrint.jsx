@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MapPin, QrCode } from 'lucide-react';
+import { ClipboardList, MapPin, QrCode } from 'lucide-react';
 import QRCode from 'qrcode';
 import { getQrPayload } from './inventoryLabels';
 import { computeLabelLayout, isValidLabelSize, loadMonochromeLogo, resetTextMeasurements } from './labelLayout';
@@ -51,34 +51,50 @@ export function useLabelFonts() {
   return version;
 }
 
-export function LabelArtwork({ layout, code, unit, location, qrCode, logo }) {
+// `locationKind` 'rq': el recuadro de ubicación muestra el N° de RQ (mismo recuadro y medidas, otro ícono).
+// Los despachos usan la misma etiqueta con otros títulos: `skuLabel` (BULTO), `unitLabel` (ORIGEN) y, sobre la
+// descripción, `heading` (DESTINO) con `headingNote` a la derecha, y `qrNote` (fecha de emisión) debajo del QR.
+export function LabelArtwork({ layout, code, unit, location, locationKind, qrCode, logo, skuLabel = 'SKU', unitLabel = 'U.M.',
+  heading = '', headingNote = '', qrNote = '', locationLabel = '', qrAlt = '' }) {
   const border = mm(layout.stroke);
   const radius = mm(layout.radius);
   const { description, sku } = layout;
+  const LocationIcon = locationKind === 'rq' ? ClipboardList : MapPin;
   return <article className="label-sheet" data-orientation={layout.orientation}
     style={{ width: mm(layout.width), height: mm(layout.height) }}>
     {layout.frame && <div className="label-frame" style={{ ...place(layout.frame), borderWidth: mm(layout.stroke * 1.3), borderRadius: mm(layout.frame.radius) }}/>}
     <div className="label-logo" style={place(layout.logo)}>{logo && <img src={logo} alt="Grupo Isamisa"/>}</div>
     <div className="label-box label-sku" style={{ ...place(sku.box), borderWidth: border, borderRadius: radius }}>
-      <small style={{ fontSize: mm(sku.caption) }}>SKU</small>
+      <small style={{ fontSize: mm(sku.caption) }}>{skuLabel}</small>
       <b style={{ fontSize: mm(sku.value) }}>{code}</b>
     </div>
     <div className="label-rule" style={place(layout.rule)}/>
+    {layout.heading && heading && <div className="label-heading"
+      style={{ left: mm(layout.heading.x), top: mm(layout.heading.y), width: mm(layout.heading.width), fontSize: mm(layout.heading.size) }}>
+      <span>{heading}</span>{headingNote && <span>{headingNote}</span>}
+    </div>}
     <div className="label-accent" style={place(description.accent)}/>
     <strong className="label-description" style={{ left: mm(description.x), top: mm(description.y), fontSize: mm(description.size), lineHeight: description.lineHeight }}>
       {description.lines.map((line, index) => <span key={index}>{line}</span>)}
     </strong>
     <div className="label-box label-unit" style={{ ...place(layout.unit.box), borderWidth: border, borderRadius: radius, padding: mm(layout.unit.padding) }}>
-      <small style={{ fontSize: mm(layout.unit.caption) }}>U.M.</small>
+      <small style={{ fontSize: mm(layout.unit.caption) }}>{unitLabel}</small>
       <b style={{ fontSize: mm(layout.unit.value) }}>{unit || '—'}</b>
     </div>
-    <div className="label-box label-location" style={{ ...place(layout.location.box), borderWidth: border, borderRadius: radius, padding: mm(layout.location.padding) }}>
-      <MapPin style={{ width: mm(layout.location.pin), height: mm(layout.location.pin) }} strokeWidth={2.4} aria-hidden="true"/>
-      <b style={{ fontSize: mm(layout.location.value) }}>{location || '—'}</b>
-    </div>
+    {locationLabel && layout.location.caption
+      ? <div className="label-box label-location label-location-titled" style={{ ...place(layout.location.box), borderWidth: border, borderRadius: radius, padding: mm(layout.location.padding) }}>
+        <small style={{ fontSize: mm(layout.location.caption) }}>{locationLabel}</small>
+        <b style={{ fontSize: mm(layout.location.value) }}>{location || '—'}</b>
+      </div>
+      : <div className="label-box label-location" style={{ ...place(layout.location.box), borderWidth: border, borderRadius: radius, padding: mm(layout.location.padding) }}>
+        <LocationIcon style={{ width: mm(layout.location.pin), height: mm(layout.location.pin) }} strokeWidth={2.4} aria-hidden="true"/>
+        <b style={{ fontSize: mm(layout.location.value) }}>{location || '—'}</b>
+      </div>}
     {qrCode
-      ? <img className="label-qr" src={qrCode} alt={`QR del producto ${code}`} style={place(layout.qr)}/>
+      ? <img className="label-qr" src={qrCode} alt={qrAlt || `QR del producto ${code}`} style={place(layout.qr)}/>
       : <div className="label-qr label-qr-pending" style={place(layout.qr)}><QrCode/></div>}
+    {layout.qrNote && qrNote && <div className="label-qr-note"
+      style={{ left: mm(layout.qrNote.x), top: mm(layout.qrNote.y), width: mm(layout.qrNote.width), fontSize: mm(layout.qrNote.size) }}>{qrNote}</div>}
   </article>;
 }
 
@@ -130,7 +146,7 @@ export function useLabelArtwork(items, settings) {
     ...item,
     qr: codes[getQrPayload(item.product, item.location)],
     layout: computeLabelLayout({ width: settings.width, height: settings.height, frame: settings.frame, code: item.product.code,
-      description: item.product.description, unit: item.product.unit, location: item.location.code })
+      description: item.product.description, unit: item.product.unit, location: item.location.code, locationKind: item.location.kind })
   }));
   return { labels, logo, error, ready: labels.every(label => label.qr), fontVersion };
 }
@@ -221,12 +237,15 @@ export function PrintPages({ settings, calibration = NO_CALIBRATION, children })
   </div>, document.body);
 }
 
-// Hoja de etiquetas: cada etiqueta se repite según sus copias.
+// Hoja de etiquetas: cada etiqueta se repite según sus copias. Un despacho trae `pages`: una etiqueta distinta por
+// bulto (1/N, 2/N…), cada una con su diseño, su QR y sus textos (`art`).
 export function LabelPrintSheet({ labels, logo, settings, calibration }) {
   return <PrintPages settings={settings} calibration={calibration}>
-    {labels.flatMap(label => Array.from({ length: label.quantity }, (_, index) =>
+    {labels.flatMap(label => label.pages
+      ? label.pages.map((page, index) => <LabelArtwork key={`${label.key}-${index}`} {...page.art} layout={page.layout} qrCode={page.qr} logo={logo}/>)
+      : Array.from({ length: label.quantity }, (_, index) =>
       <LabelArtwork key={`${label.key}-${index}`} layout={label.layout} code={label.product.code} unit={label.product.unit}
-        location={label.location.code} qrCode={label.qr} logo={logo}/>))}
+        location={label.location.code} locationKind={label.location.kind} qrCode={label.qr} logo={logo}/>))}
   </PrintPages>;
 }
 
