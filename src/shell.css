@@ -75,8 +75,15 @@ body { color: var(--ink); background: #f3f6fa; -webkit-font-smoothing: antialias
   content: ''; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
   background: var(--gold);
 }
-.nav-branch { display: grid; gap: 3px; }
-.nav-children { display: grid; gap: 3px; margin-left: 25px; padding-left: 8px; border-left: 1px solid #ffffff24; animation: fade-in .25s; }
+.nav-item.nav-parent { width: 100%; }
+.nav-parent .nav-chevron { flex: none; margin-left: auto; opacity: .7; transition: transform .28s var(--ease-out); }
+.nav-branch.open .nav-chevron { transform: rotate(180deg); }
+.nav-parent.inside { color: #fff; font-weight: 650; }
+.nav-branch:not(.open) .nav-parent.inside .nav-icon { background: var(--mod-2); color: #fff; }
+.nav-fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .28s var(--ease-out), visibility .28s; }
+.nav-branch.open .nav-fold { grid-template-rows: 1fr; visibility: visible; }
+.nav-fold-in { min-height: 0; overflow: hidden; }
+.nav-children { display: grid; gap: 3px; margin: 3px 0 0 25px; padding-left: 8px; border-left: 1px solid #ffffff24; }
 .nav-item.nav-child { gap: 9px; min-height: 38px; padding: 4px 8px; font-size: 12.5px; }
 .nav-item.nav-child .nav-icon { width: 26px; height: 26px; border-radius: 8px; }
 .nav-item.nav-child .nav-text { white-space: normal; line-height: 1.2; }
@@ -128,7 +135,8 @@ kbd {
   .sidebar-collapsed .nav-item { justify-content: center; padding: 7px 0; }
   .sidebar-collapsed .nav-item:hover { transform: none; }
   .sidebar-collapsed .nav-item .nav-icon { display: grid; width: 38px; height: 38px; border-radius: 12px; }
-  .sidebar-collapsed .nav-item .nav-text { display: none; }
+  .sidebar-collapsed .nav-text, .sidebar-collapsed .nav-chevron { display: none; }
+  .sidebar-collapsed .nav-branch.open .nav-fold-in { overflow: visible; }
   .sidebar-collapsed .nav-item.selected::after { left: -12px; }
   .sidebar-collapsed .nav-children { margin-left: 0; padding-left: 0; border-left: 0; }
   .sidebar-collapsed .nav-item.nav-child { min-height: 34px; padding: 2px 0; }
@@ -332,6 +340,7 @@ button svg, .file-action svg, a.secondary svg { transition: transform .35s var(-
 .action-tile.featured small { opacity: .85; }
 .action-tile.featured .action-art { background: #ffffff30; color: #fff; }
 .action-tile.featured::after { background: #ffffff1f; }
+
 
 /* ---------- Campos ---------- */
 .field span { color: var(--ink); font-size: 12px; font-weight: 650; }

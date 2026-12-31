@@ -361,8 +361,8 @@ export function DocumentHeader({ rq: header, op }) {
 export function PlacesPanel({ rq: header }) {
   const place = (value, title, Icon, strong) => <div className={`rq-place${strong ? ' destination' : ''}`}>
     <h4><Icon size={16}/>{title}</h4>
-    <strong>{value.warehouse_code} · {value.warehouse_name || 'N/D'}</strong>
-    {value.subwarehouse_name && <span>Subalmacén {value.subwarehouse_code} · {value.subwarehouse_name}</span>}
+    <strong>{[value.warehouse_code, value.warehouse_name || 'N/D'].filter(Boolean).join(' · ')}</strong>
+    {value.subwarehouse_name && <span>Subalmacén {[value.subwarehouse_code, value.subwarehouse_name].filter(Boolean).join(' · ')}</span>}
     <InfoGrid items={[['Sede', value.sede], ['Dirección', value.address], ['Departamento / provincia / distrito', [value.department, value.province, value.district].filter(Boolean).join(' / ')],
       ['Responsable', value.responsible], ['Teléfono', value.phone], ['Área', value.area], ['Centro de costos', value.cost_center]]}/>
     {value.master_name && value.master_name !== value.warehouse_name && <small className="rq-warn-text">Nombre actual en el maestro: {value.master_name} (se conserva la copia documentaria).</small>}

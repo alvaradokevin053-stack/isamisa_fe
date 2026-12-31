@@ -2,11 +2,12 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { Boxes, Building2, CheckCircle2, Download, FileSpreadsheet, LogOut, PanelLeftClose, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal, Warehouse } from 'lucide-react';
 import { api, apiUpload, SESSION_EXPIRED_EVENT } from './api';
 import { CommandPalette, ModuleIllustration, Notice, Sidebar, Topbar, useRipple, useSpotlight } from './AppShell';
-import { messageTone, moduleByLabel, modules, moduleStyle, readPrefs, withChildren, writePrefs } from './moduleTheme';
+import { messageTone, moduleByLabel, modules, moduleStyle, pagesOf, readPrefs, writePrefs } from './moduleTheme';
 import { ChangePasswordScreen, IdleWarning, LoginScreen } from './AuthScreens';
 import { announceSignOut, clearTabSession, DEFAULT_IDLE_MINUTES, hasTabSession, markTabSession, otherTabIsSignedIn, recordActivity, useIdleTimeout, useSessionChannel } from './sessionGuard';
 import SettingsModule from './SettingsModule';
 import MasterData from './MasterData';
+import { TABS as MRP_TABS } from './mrp/mrpNav';
 import WarehouseStockList from './WarehouseStockList';
 import WelcomeScreen, { clearWelcome, markWelcomeSeen, welcomePending } from './WelcomeScreen';
 import { Field } from './panelUi';
@@ -15,16 +16,18 @@ const ManagementDashboard = lazy(() => import('./ManagementDashboard'));
 const AuditModule = lazy(() => import('./AuditModule'));
 const LabelModule = lazy(() => import('./LabelModule'));
 const RqModule = lazy(() => import('./rq/RqModule'));
+const MrpModule = lazy(() => import('./mrp/MrpModule'));
 const EvaluationModule = lazy(() => import('./EvaluationModule'));
 const ReportsModule = lazy(() => import('./ReportsModule'));
 
 const EVALUATIONS = 'Evaluación de almacenes';
-const nav = modules.map(module => [module.label, module.icon, module.key]);
+const nav = pagesOf(modules).map(module => [module.label, module.icon, module.key]);
 function App() {
   const [section, setSection] = useState('Dashboard 360°');
   const [auditTab, setAuditTab] = useState('inicio');
   // Ida y vuelta entre la toma y su evaluación: qué inventario evaluar y qué plan abrir al volver.
   const [evaluationTarget, setEvaluationTarget] = useState(null);
+  const [supplyTarget, setSupplyTarget] = useState(null); // requerimiento por abrir al pasar entre MRP y RQ
   const [evaluationRefresh, setEvaluationRefresh] = useState(0);
   const [evaluationVisit, setEvaluationVisit] = useState(0);  // elegirlo en el menú vuelve siempre a la lista
   const [auditPlanId, setAuditPlanId] = useState(null);
@@ -183,7 +186,7 @@ function App() {
   useEffect(() => {
     if (!currentUser || currentUser.must_change_password) return;
     const available = nav.find(([label, , module]) => module === 'settings' || hasAccess(module));
-    const module = withChildren(modules).find(item => item.label === section)?.key;
+    const module = pagesOf(modules).find(item => item.label === section)?.key;
     if (!module || (module !== 'settings' && !hasAccess(module))) {
       setSection(available?.[0] || 'Configuración');
     }
@@ -270,12 +273,14 @@ function App() {
     {idleDialog}
   </>;
 
-  const visibleNav = nav.filter(([, , module]) => module === 'settings' || hasAccess(module));
-  const visibleModules = modules.filter(module => visibleNav.some(([label]) => label === module.label));
+  const visibleModules = modules.filter(module => module.key === 'settings' || hasAccess(module.key));
+  const visiblePages = pagesOf(visibleModules);
   const activeModule = moduleByLabel(section);
   const sync = { state: loading ? 'syncing' : connection, lastSync };
   const tone = messageTone(error);
-  const goTo = label => { setSection(label); if (label === 'Toma de inventario') setAuditTab('inicio'); setEvaluationVisit(value => value + 1); setEvaluationTarget(null); setAuditPlanId(null); setMenuOpen(false); };
+  const goTo = label => { setSection(label); if (label === 'Toma de inventario') setAuditTab('inicio'); setEvaluationVisit(value => value + 1); setEvaluationTarget(null); setSupplyTarget(null); setAuditPlanId(null); setMenuOpen(false); };
+  const openSupply = label => id => { goTo(label); setSupplyTarget({ id }); };
+  const openMrpTab = tab => { goTo('MRP'); setSupplyTarget({ tab, turn: Date.now() }); };
   const openEvaluation = target => { goTo(EVALUATIONS); setEvaluationTarget(target); };
   const openEvaluatedInventory = inventory => {
     if (inventory.audit_id) { openDashboardAudit({ id: inventory.audit_id }); return; }
@@ -286,7 +291,8 @@ function App() {
     : section === 'Configuración' ? checkServer().then(result => { if (result.ok) markSynced(); })
     : section === EVALUATIONS ? (setEvaluationRefresh(value => value + 1), refresh()) : refresh();
   refreshRef.current = refreshCurrent;
-  const paletteItems = withChildren(visibleModules).map(module => ({ ...module, current: module.label === section, run: () => goTo(module.label) }));
+  const paletteItems = visiblePages.map(module => ({ ...module, current: module.label === section, run: () => goTo(module.label) }));
+  if (hasAccess('receipts')) paletteItems.push(...MRP_TABS.map(item => ({ label: `MRP · ${item.label}`, description: item.description, icon: item.icon, group: 'MRP', run: () => openMrpTab(item.key) })));
   const paletteActions = [
     { label: sidebarCollapsed ? 'Expandir el menú lateral' : 'Contraer el menú lateral', description: 'Muestra u oculta el menú de módulos', icon: PanelLeftClose, run: toggleSidebar },
     { label: 'Actualizar datos', description: `Vuelve a consultar ${section}`, icon: RefreshCw, run: refreshCurrent },
@@ -296,7 +302,7 @@ function App() {
     { label: 'Cerrar sesión', description: 'Salir del sistema en este navegador', icon: LogOut, run: signOut },
   ];
   const closeWelcome = () => { markWelcomeSeen(currentUser); setWelcome(false); };
-  const welcomeScreen = welcome && <WelcomeScreen user={currentUser} hasAccess={hasAccess} modules={visibleModules} reduceMotion={Boolean(prefs.reduceMotion)}
+  const welcomeScreen = welcome && <WelcomeScreen user={currentUser} hasAccess={hasAccess} modules={visiblePages} reduceMotion={Boolean(prefs.reduceMotion)}
     onEnter={label => { closeWelcome(); goTo(label); }}
     onOpenAudit={hasAccess('audits') ? audit => { closeWelcome(); openDashboardAudit(audit); } : null}/>;
   // Con la bienvenida abierta, el sistema queda detrás sin recibir foco ni clics (y ya va cargando el Dashboard).
@@ -319,10 +325,11 @@ function App() {
         {section==='Toma de inventario' && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando tomas de inventario…</div>}><AuditModule initialPlanId={auditPlanId} onEvaluate={openEvaluation} tab={auditTab} setTab={setAuditTab} warehouses={warehouses} audits={audits} products={products} refresh={refresh} uploadFile={uploadFile} setError={setError} selectedAudit={selectedAudit} auditLines={auditLines} auditSummary={auditSummary} openAudit={openAudit} countLine={countLine} submit={submit} auditForm={auditForm} setAuditForm={setAuditForm} isAdmin={currentUser.role==='ADMIN'} canSupervise={['ADMIN','SUPERVISOR'].includes(currentUser.role)} currentUserId={currentUser.id}/></Suspense>}
         {section===EVALUATIONS && hasAccess('audits') && <Suspense fallback={<div className="module-loading" role="status">Cargando evaluaciones…</div>}><EvaluationModule key={evaluationVisit} warehouses={warehouses} target={evaluationTarget} refreshToken={evaluationRefresh} onOpenInventory={openEvaluatedInventory} canSupervise={['ADMIN','SUPERVISOR'].includes(currentUser.role)} setError={setError}/></Suspense>}
         {section==='Reportes e históricos' && hasAccess('reports') && <Suspense fallback={<div className="module-loading" role="status">Cargando reportes…</div>}><ReportsModule warehouses={warehouses} setError={setError}/></Suspense>}
-        {section==='RQ' && hasAccess('receipts') && <Suspense fallback={<div className="module-loading" role="status">Cargando RQ…</div>}><RqModule setError={setError}/></Suspense>}
+        {section==='MRP' && hasAccess('receipts') && <Suspense fallback={<div className="module-loading" role="status">Cargando MRP…</div>}><MrpModule key={supplyTarget?.turn} setError={setError} initialId={supplyTarget?.id} initialTab={supplyTarget?.tab} openRq={openSupply('RQ')}/></Suspense>}
+        {section==='RQ' && hasAccess('receipts') && <Suspense fallback={<div className="module-loading" role="status">Cargando RQ…</div>}><RqModule setError={setError} initialId={supplyTarget?.id} openMrp={openSupply('MRP')}/></Suspense>}
         {section==='Etiquetas QR' && hasAccess('labels') && <Suspense fallback={<div className="module-loading" role="status">Cargando etiquetas…</div>}><LabelModule warehouses={warehouses} products={products} setError={setError}/></Suspense>}
         {section==='Configuración' && <SettingsModule tab={settingsTab} setTab={setSettingsTab} currentUser={currentUser} setCurrentUser={setCurrentUser}
-          modules={visibleModules} prefs={prefs} updatePrefs={updatePrefs} sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar}
+          modules={visiblePages} prefs={prefs} updatePrefs={updatePrefs} sidebarCollapsed={sidebarCollapsed} toggleSidebar={toggleSidebar}
           sync={sync} checkServer={checkServer} onSynced={markSynced} setError={setError} signOut={signOut} onOpenModule={goTo} idleMinutes={idleMinutes}/>}
       </div>
       </div>

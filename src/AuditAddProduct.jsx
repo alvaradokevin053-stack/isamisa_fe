@@ -1,11 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Info, PackagePlus, ScanLine, Search, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Database, Info, PackagePlus, ScanLine, Search, X } from 'lucide-react';
+import { api } from './api';
 import { QtyStepper } from './auditInputs';
 
 const normalize = value => String(value ?? '').trim().toLocaleLowerCase('es-PE');
 
-// Agrega a la toma un producto del maestro que se encontró físicamente, aunque no tenga stock en sistema.
-export default function AuditAddProduct({ products, lines, initialTerm = '', scanned = false, onAdd, onRegisterNew, onGoToLine, onClose }) {
+const MIN_REASON = 5;
+
+// Qué pasa con el stock del SKU al traerlo, según quién lo cuenta ahora.
+function originText(origin) {
+  if (origin.kind === 'CONTEO') return `Sale de la toma ${origin.audit_number}, de ${origin.responsible}, y entra aquí con stock de sistema ${origin.system_qty}.`;
+  if (origin.kind === 'PENDIENTE') return `Ya no se contará en el turno de ${origin.source_line}: entra aquí con stock de sistema ${origin.system_qty}.`;
+  if (origin.kind === 'CONTADA') return `Su stock ya se contó en ${origin.audit_number}: lo que cuentes aquí será sobrante.`;
+  return `Entra con stock de sistema ${origin.system_qty}.`;
+}
+
+// Agrega a la toma un producto del maestro que se encontró físicamente, aunque no tenga stock en sistema. En el inventario
+// por línea, un SKU de otra línea se trae siempre a la que se cuenta: cambia también en la base central y en el maestro.
+export default function AuditAddProduct({ auditId, products, lines, initialTerm = '', scanned = false, onAdd, onBring, onRegisterNew, onGoToLine, onClose }) {
   const dialog = useRef(null);
   const [term, setTerm] = useState(initialTerm);
   const [selected, setSelected] = useState(null);
@@ -15,6 +27,28 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [origin, setOrigin] = useState(null);
+  const [originError, setOriginError] = useState('');
+  const [version, setVersion] = useState(0);
+  const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!selected) return undefined;
+    let active = true;
+    setOrigin(null);
+    setOriginError('');
+    api(`/api/audits/${auditId}/products/${selected.id}/origin`).then(result => {
+      if (!active) return;
+      setOrigin(result);
+      // El formulario llega con lo registrado en la otra línea; lo ya contado y cerrado en otra toma es solo referencia.
+      const data = result.kind === 'CONTADA' ? null : result.registered;
+      setQty(data?.physical_qty == null ? '' : String(data.physical_qty));
+      setLocation(data?.location_code || result.stock_location || '');
+      setLot(data?.lot || result.stock_lot || '');
+      setNotes(data?.notes || '');
+    }).catch(failure => { if (active) setOriginError(failure.message); });
+    return () => { active = false; };
+  }, [auditId, selected, version]);
 
   const lineByProduct = useMemo(() => new Map(lines.map(line => [line.product_id, line])), [lines]);
   const results = useMemo(() => {
@@ -44,6 +78,14 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const bringing = Boolean(origin?.can_bring);
+  const registered = origin?.registered;
+  const previous = origin?.kind === 'CONTADA' ? null : registered?.physical_qty;
+  const signed = value => `${value > 0 ? '+' : ''}${Number(value.toFixed(4))}`;
+  const contrast = origin && qty !== '' && Number.isFinite(Number(qty))
+    ? [previous != null && (Number(qty) === previous ? `Coincide con lo que contó ${registered.by}` : `${signed(Number(qty) - previous)} frente a ${registered.by}`),
+      Number(qty) === Number(origin.system_qty) ? 'coincide con el sistema' : `${signed(Number(qty) - Number(origin.system_qty))} frente al sistema`].filter(Boolean).join(' · ') : '';
+
   async function submit(event) {
     event.preventDefault();
     if (!selected || saving) return;
@@ -52,13 +94,18 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
       setError('Ingresa una cantidad física válida.');
       return;
     }
+    const extras = { physical_qty: physical, location_code: location.trim(), lot: lot.trim(), notes: notes.trim() };
+    const cleanReason = reason.trim().replace(/\s+/g, ' ');
+    if (bringing && cleanReason.length < MIN_REASON) { setError(`Escribe el motivo (al menos ${MIN_REASON} caracteres).`); return; }
     setError('');
     setSaving(true);
     try {
-      await onAdd(selected, { physical_qty: physical, location_code: location.trim(), lot: lot.trim(), notes: notes.trim() });
+      if (bringing) await onBring(selected, { ...extras, reason: cleanReason, kind: origin.kind });
+      else await onAdd(selected, extras);
     } catch (err) {
       setError(err.message);
       setSaving(false);
+      if (err.status === 409) setVersion(value => value + 1);  // la otra línea cambió: se muestra cómo está ahora
     }
   }
 
@@ -109,9 +156,27 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
         <div><b>{selected.code}</b><span>{selected.description}</span><small>{selected.family || 'Sin línea'} · {selected.unit || 'UND'}</small></div>
         <button type="button" className="secondary compact-btn" disabled={saving} onClick={() => setSelected(null)}><ArrowLeft size={14}/> Cambiar</button>
       </div>
-      <div className="audit-add-note"><Info size={16}/><span>Sin stock en sistema, lo encontrado se registra como <b>sobrante</b>.</span></div>
-      <div className="field audit-add-qty"><span>Cantidad física encontrada</span>
+      {originError && <p className="audit-scan-error" role="alert">{originError} <button type="button" className="audit-link-button" onClick={() => setVersion(value => value + 1)}>Reintentar</button></p>}
+      {!origin && !originError && <p className="audit-family-empty" role="status">Consultando la línea del producto…</p>}
+      {origin && !origin.can_bring && <div className="audit-add-note"><Info size={16}/><span>{Number(origin.system_qty)
+        ? <>Entra con stock de sistema <b>{origin.system_qty}</b>.</> : <>Sin stock en sistema, lo encontrado se registra como <b>sobrante</b>.</>}</span></div>}
+      {bringing && <div className="audit-bring">
+          <ul className="audit-family-summary" aria-label="Qué pasará">
+            <li><Database size={14}/>Base central y maestro: {origin.family} → {origin.line}</li>
+            <li><ArrowLeftRight size={14}/>{originText(origin)}</li>
+            {origin.last_sku && <li className="warn"><AlertCircle size={14}/>Es el último SKU de esa toma: se anulará y su línea quedará sin stock</li>}
+          </ul>
+          {registered && <dl className="audit-registered" aria-label={`Registrado por ${registered.by}`}>
+            <div><dt>Contó {registered.by}</dt><dd>{registered.physical_qty ?? 'Por contar'}</dd></div>
+            <div><dt>Sistema</dt><dd>{origin.system_qty}</dd></div>
+            <div><dt>Condición</dt><dd>{registered.condition === 'FALLADO' ? 'Fallado' : 'Normal'}</dd></div>
+            {registered.notes && <div className="wide"><dt>Observaciones</dt><dd>{registered.notes}</dd></div>}
+          </dl>}
+          <label className="field"><span>Motivo del cambio de línea</span><input value={reason} maxLength={300} disabled={saving} onChange={event => setReason(event.target.value)} placeholder="Ej.: está mal clasificado en el ERP"/></label>
+      </div>}
+      <div className="field audit-add-qty"><span>{previous != null ? 'Cantidad física (confírmala o corrígela)' : 'Cantidad física encontrada'}</span>
         <QtyStepper value={qty} onChange={setQty} ariaLabel={`Cantidad física de ${selected.code}`} autoFocus disabled={saving}/>
+        {contrast && <small role="status">{contrast}</small>}
       </div>
       <div className="form-grid audit-add-grid">
         <label className="field"><span>Ubicación</span><input value={location} maxLength={80} disabled={saving} onChange={event => setLocation(event.target.value)} placeholder="Ej. Pasillo 3"/></label>
@@ -121,7 +186,7 @@ export default function AuditAddProduct({ products, lines, initialTerm = '', sca
       {error && <p className="audit-scan-error" role="alert">{error}</p>}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>Cancelar</button>
-        <button type="submit" className="primary" disabled={saving}><PackagePlus size={16}/>{saving ? 'Agregando…' : 'Agregar al conteo'}</button>
+        <button type="submit" className="primary" disabled={saving || !origin}>{bringing ? <ArrowLeftRight size={16}/> : <PackagePlus size={16}/>}{bringing ? saving ? 'Trayendo…' : 'Traer a esta línea' : saving ? 'Agregando…' : 'Agregar al conteo'}</button>
       </div>
     </form>}
   </dialog>;

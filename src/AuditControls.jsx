@@ -18,7 +18,16 @@ export function FilterChips({ label, filters, value, counts, onChange, disabled 
   </div>;
 }
 
-export function PaginationControls({page, pageSize, totalItems, onPageChange, hideWhenSingle=false}) {
+export const LIST_PAGE_SIZE = 10;  // tomas, planes y evaluaciones por página
+
+// Primera, última y vecinas de la página actual; `null` marca un salto.
+function pageNumbers(page, total) {
+  const near = [...new Set([1, page - 1, page, page + 1, total])].filter(value => value >= 1 && value <= total);
+  if (total <= 7) return Array.from({length: total}, (_, index) => index + 1);
+  return near.flatMap((value, index) => index && value - near[index - 1] > 1 ? [null, value] : [value]);
+}
+
+export function PaginationControls({page, pageSize, totalItems, onPageChange, hideWhenSingle=false, numbered=false}) {
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const firstItem = totalItems ? (page - 1) * pageSize + 1 : 0;
   const lastItem = Math.min(page * pageSize, totalItems);
@@ -27,7 +36,11 @@ export function PaginationControls({page, pageSize, totalItems, onPageChange, hi
     <span>Mostrando <b>{firstItem}-{lastItem}</b> de <b>{totalItems}</b></span>
     <div>
       <button className="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}><ChevronLeft size={15}/> Anterior</button>
-      <span>Página {page} de {totalPages}</span>
+      {numbered
+        ? <nav className="audit-page-numbers" aria-label="Páginas">{pageNumbers(page, totalPages).map((value, index) => value === null
+          ? <span key={`salto-${index}`} aria-hidden="true">…</span>
+          : <button key={value} type="button" className={value === page ? 'current' : ''} aria-label={`Página ${value}`} aria-current={value === page ? 'page' : undefined} onClick={() => onPageChange(value)}>{value}</button>)}</nav>
+        : <span>Página {page} de {totalPages}</span>}
       <button className="secondary" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>Siguiente <ChevronRight size={15}/></button>
     </div>
   </div>;

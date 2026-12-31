@@ -68,7 +68,7 @@ export const EVENT_LABELS = {
   ETIQUETAS_GENERADAS: 'Etiquetas generadas', ETIQUETA_IMPRESION: 'Impresión de etiqueta', ETIQUETA_REIMPRESION: 'Reimpresión de etiqueta',
   PROGRAMACION: 'Despacho programado', REPROGRAMACION: 'Reprogramación', PROGRAMACION_ANULADA: 'Programación anulada',
   BULTO_VALIDADO: 'Bulto validado en carga', SALIDA: 'Salida real', RECEPCION: 'Recepción en destino',
-  CAMBIO_ESTADO: 'Cambio de estado', CIERRE: 'Cierre del RQ', ANULACION: 'Anulación', PRIORIDAD: 'Cambio de prioridad',
+  CAMBIO_ESTADO: 'Cambio de estado', CIERRE: 'Cierre del RQ', ANULACION: 'Anulación', PRIORIDAD: 'Cambio de prioridad', FECHA_REQUERIDA: 'Cambio de fecha requerida',
   ORDEN_COLA: 'Orden de cola', REASIGNACION: 'Reasignación de gestor', REAPERTURA: 'Reapertura', INCIDENCIA: 'Incidencia',
   EVIDENCIA: 'Evidencia registrada', SALDO_ANULADO: 'Saldo anulado', REGULARIZACION_INICIO: 'Regularización iniciada',
   PENDIENTE_PLAN: 'Planificación de pendiente',

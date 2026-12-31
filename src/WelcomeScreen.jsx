@@ -124,7 +124,7 @@ export default function WelcomeScreen({ user, hasAccess, modules, onEnter, onOpe
     if (event.key === 'Escape') enter(target.label);
   }
 
-  const shortcuts = modules.filter(module => module.label !== target.label && module.key !== 'settings').slice(0, 6);
+  const shortcuts = modules.filter(module => module.label !== target.label && module.key !== 'settings').slice(0, 8);
   const listTitle = view?.admin ? 'Tomas en curso' : 'Tus tomas en curso';
   return <div className={`welcome${leaving ? ' leaving' : ''}${reduceMotion ? ' reduce-motion' : ''}`} role="dialog" aria-modal="true" aria-labelledby="welcome-title" onKeyDown={keys}>
     <div className="welcome-card">

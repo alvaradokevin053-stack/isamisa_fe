@@ -33,14 +33,14 @@ export const RQ_TABS = [
 ];
 const PREF = 'isamisa:rq:tab';
 
-export default function RqModule({ setError }) {
+export default function RqModule({ setError, initialId = null, openMrp }) {
   const [tab, setTabState] = useState(() => {
     const saved = sessionStorage.getItem(PREF);
     return RQ_TABS.some(([key]) => key === saved) ? saved : 'dashboard';
   });
   const [meta, setMeta] = useState(null);
   const [focus, setFocus] = useState({});
-  const [detailId, setDetailId] = useState(null);
+  const [detailId, setDetailId] = useState(initialId);
   const [toast, setToast] = useState(null);
   const [version, setVersion] = useState(0);
   const [open, setOpen] = useState([]);
@@ -85,7 +85,7 @@ export default function RqModule({ setError }) {
 
   if (!meta) return <section className="panel rq-module"><Waiting text="Cargando RQ…"/></section>;
   const reloadMeta = () => rq('/api/rq/meta').then(setMeta).catch(fail);
-  const ctx = { meta, notify, fail, bump, version, openDetail: setDetailId, go: setTab, focus, setFocus, reloadMeta };
+  const ctx = { meta, notify, fail, bump, version, openDetail: setDetailId, openMrp, go: setTab, focus, setFocus, reloadMeta };
   const current = RQ_TABS.find(([key]) => key === tab);
 
   return <section className="panel rq-module" data-tab={tab}>

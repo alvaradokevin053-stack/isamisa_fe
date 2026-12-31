@@ -1,19 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CircleCheck, ClipboardCheck, Clock, Gauge, Info, ListChecks, Pencil, Search } from 'lucide-react';
 import { api } from './api';
-import { AuditKpi, FilterChips, PaginationControls } from './AuditControls';
+import { AuditKpi, FilterChips, LIST_PAGE_SIZE, PaginationControls } from './AuditControls';
 import { formatAuditDate } from './auditReport';
 import EvaluationCriteriaEditor from './EvaluationCriteriaEditor';
 import EvaluationDetail from './EvaluationDetail';
 import { leavingSave } from './useEvaluationDraft';
 
-const PAGE_SIZE = 50;
 const TYPES = { GENERAL: 'General', PARCIAL: 'Parcial', SELECTIVA: 'Selectiva', PLAN: 'Plan por líneas', PLAN_PARCIAL: 'Plan por líneas · cierre parcial' };
 const typeOf = row => TYPES[row.type] || row.type;
 const stateOf = row => row.evaluation ? row.evaluation.status : 'SIN_EVALUAR';
 const FILTERS = [['TODOS', 'Todos'], ['SIN_EVALUAR', 'Sin evaluar'], ['EN_PROCESO', 'En proceso'], ['FINALIZADA', 'Finalizadas']];
 
-// Submódulo de Toma de inventario: la evaluación del almacén se hace con el inventario ya cerrado.
+// Submódulo de Inventarios: la evaluación del almacén se hace con el inventario ya cerrado.
 // `target` abre directamente la evaluación de una toma o de un plan (viene del botón «Evaluar almacén»).
 export default function EvaluationModule({ warehouses, target, refreshToken, onOpenInventory, canSupervise, setError }) {
   const [subwarehouses, setSubwarehouses] = useState([]);
@@ -24,6 +23,7 @@ export default function EvaluationModule({ warehouses, target, refreshToken, onO
   const [page, setPage] = useState(1);
   const [opening, setOpening] = useState(null);
   const starting = useRef(false);
+  const listRef = useRef(null);
 
   const load = useCallback(async () => {
     try { await leavingSave; setData(await api('/api/warehouse-evaluations/inventories')); }
@@ -60,6 +60,10 @@ export default function EvaluationModule({ warehouses, target, refreshToken, onO
     return items.filter(row => (filter === 'TODOS' || stateOf(row) === filter) && words.every(word =>
       `${row.number} ${locationOf(row)} ${row.responsible} ${row.period} ${typeOf(row)}`.toLocaleLowerCase('es').includes(word)));
   }, [items, filter, search, locationOf]);
+  const changePage = value => {
+    setPage(value);
+    if (listRef.current?.getBoundingClientRect().top < 0) listRef.current.scrollIntoView({ block: 'start' });
+  };
   const back = () => { setView({ name: 'list' }); window.scrollTo({ top: 0 }); };
 
   let content;
@@ -69,7 +73,7 @@ export default function EvaluationModule({ warehouses, target, refreshToken, onO
   else {
     const done = items.filter(row => stateOf(row) === 'FINALIZADA');
     const average = done.length ? done.reduce((total, row) => total + row.evaluation.score_percent, 0) / done.length : null;
-    const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+    const pages = Math.max(1, Math.ceil(visible.length / LIST_PAGE_SIZE));
     const current = Math.min(page, pages);
     content = <section className="audit-operation evaluation-home">
       <div className="audit-page-heading">
@@ -84,13 +88,13 @@ export default function EvaluationModule({ warehouses, target, refreshToken, onO
       </div>
       {data?.waiting_plans.map(plan => <div className="evaluation-note" key={plan.id} style={{ marginTop: 0, marginBottom: 12 }}><Info size={16}/>
         <span><b>{plan.number}</b> sigue en curso con {plan.closed_lines} {plan.closed_lines === 1 ? 'línea cerrada' : 'líneas cerradas'}. Aparecerá aquí al cerrar el plan, para evaluar el almacén una sola vez.</span></div>)}
-      <div className="audit-history-filters">
+      <div className="audit-history-filters" ref={listRef}>
         <div className="product-search"><Search size={16}/><input value={search} aria-label="Buscar inventario cerrado" onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar número, almacén o responsable"/></div>
       </div>
       <FilterChips label="Filtrar por evaluación" filters={FILTERS} value={filter} counts={counts} onChange={value => { setFilter(value); setPage(1); }}/>
       <div className="table-wrap audit-table audit-list-table evaluation-list"><table>
         <thead><tr><th>Inventario</th><th>Ubicación</th><th>Responsable</th><th>Cierre</th><th>ERI</th><th>Evaluación</th><th></th></tr></thead>
-        <tbody>{visible.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE).map(row => {
+        <tbody>{visible.slice((current - 1) * LIST_PAGE_SIZE, current * LIST_PAGE_SIZE).map(row => {
           const key = row.audit_id ? `a${row.audit_id}` : `p${row.plan_id}`;
           const state = stateOf(row);
           return <tr key={key} data-step={state === 'FINALIZADA' ? 3 : undefined}>
@@ -108,7 +112,7 @@ export default function EvaluationModule({ warehouses, target, refreshToken, onO
         })}
         {!visible.length && <tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><Search size={22}/><b>{!data ? 'Cargando inventarios…' : items.length ? 'Ningún inventario coincide con la búsqueda.' : 'Todavía no hay inventarios cerrados.'}</b></div></td></tr>}
         </tbody></table></div>
-      <PaginationControls page={current} pageSize={PAGE_SIZE} totalItems={visible.length} onPageChange={setPage} hideWhenSingle/>
+      <PaginationControls page={current} pageSize={LIST_PAGE_SIZE} totalItems={visible.length} onPageChange={changePage} hideWhenSingle numbered/>
     </section>;
   }
   return <section className="panel audit-module-shell">{content}</section>;

@@ -22,7 +22,7 @@ import { AuditLabelDialog, AuditLabelPrintDialog, AuditLabelPrintJob, AuditLabel
 import { isCountedQuantity } from './auditInputs';
 import { AnimatedNumber, ProgressMeter } from './AuditProgress';
 import { useExpandedCount } from './useExpandedCount';
-import { AuditKpi, ExpandButton, FilterChips, PaginationControls } from './AuditControls';
+import { AuditKpi, ExpandButton, FilterChips, LIST_PAGE_SIZE, PaginationControls } from './AuditControls';
 import AuditSecondCount, { SecondCountPanel, SecondCountPrompt } from './AuditSecondCount';
 
 const AUDIT_LINES_PER_PAGE = 100;
@@ -104,6 +104,17 @@ function countSummary(lines, drafts) {
   return { ...result, pending: lines.length - result.counted, eri: result.counted ? result.exact / result.counted * 100 : 0 };
 }
 
+const TRANSFER_POLL_MS = 10000;
+
+function withDraft(line, draft) {
+  if (!draft) return line;
+  const other = draft.other_reason?.trim();
+  const reason = draft.reason === 'OTROS' ? (other ? `OTROS: ${other}` : '') : draft.reason ?? line.reason;
+  return { ...line, reason, physical_qty: isCountedQuantity(draft.physical_qty) ? Number(draft.physical_qty) : null,
+    condition: draft.condition ?? line.condition, notes: draft.notes ?? line.notes,
+    location_code: draft.location_code ?? line.location_code, lot: draft.lot ?? line.lot };
+}
+
 export default function AuditOperations({
   tab, setTab, audits, warehouses, auditSubwarehouses, products, refresh, setError,
   selectedAudit, auditLines, auditSummary, openAudit, countLine, auditForm, setAuditForm,
@@ -113,6 +124,9 @@ export default function AuditOperations({
   const [showCreate, setShowCreate] = useState(false);
   const [auditSearch, setAuditSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('TODOS');
+  const [auditPage, setAuditPage] = useState(1);  // página de la lista; se conserva al abrir una toma y volver
+  const [planView, setPlanView] = useState({ filter: 'ABIERTOS', page: 1 });  // ídem para la lista de planes
+  const auditListRef = useRef(null);
   const [lineSearch, setLineSearch] = useState('');
   const [linePage, setLinePage] = useState(1);
   const [openingAuditId, setOpeningAuditId] = useState(null);
@@ -284,6 +298,40 @@ export default function AuditOperations({
     return () => { active = false; };
   }, [tab, selectedAudit?.id, selectedAudit?.status, auditSummary?.counted, auditSummary?.lines, historyVersion, setError]);
 
+  // Otra línea del plan puede enviar un SKU a esta toma o llevárselo: se revisa cada pocos segundos y la toma se actualiza
+  // sola. Los conteos escritos sin guardar se conservan.
+  const syncRef = useRef(null);
+  const watchedId = tab === 'flujo' && selectedAudit?.plan_id && auditStatus === 'EN_PROCESO' ? selectedAudit.id : null;
+  const changesCursor = useRef(null);
+  const watchedRef = useRef(null);
+  syncRef.current = async () => {
+    const audit = selectedAudit;
+    const cursor = changesCursor.current;
+    const result = await api(`/api/audits/${audit.id}/changes${cursor == null ? '' : `?after=${cursor}`}`).catch(() => null);
+    // La respuesta se descarta si mientras tanto se abrió otra toma u otra revisión ya la aplicó.
+    if (!result || watchedRef.current !== audit.id || changesCursor.current !== cursor) return false;
+    changesCursor.current = result.last;
+    if (!result.events.length) return false;
+    const annulled = result.status === 'ANULADO';
+    if (annulled) await refresh();
+    await openAudit({ ...audit, status: result.status });
+    setHistoryVersion(version => version + 1);
+    const codes = action => [...new Set(result.events.filter(event => event.action === action).map(event => event.counted_qty == null ? event.code : `${event.code} (contado: ${event.counted_qty})`))].join(', ');
+    const received = codes('RECIBIR_SKU');
+    const taken = codes('SKU_EXTRAIDO');
+    setError([received && `Llegó de otra línea: ${received}.`, taken && `Pasó a otra línea: ${taken}.`,
+      annulled && 'La toma quedó sin SKU y se anuló.'].filter(Boolean).join(' '));
+    return true;
+  };
+  useEffect(() => {
+    changesCursor.current = null;
+    watchedRef.current = watchedId;
+    if (watchedId == null) return undefined;
+    syncRef.current();
+    const timer = setInterval(() => { if (!document.hidden) syncRef.current?.(); }, TRANSFER_POLL_MS);
+    return () => clearInterval(timer);
+  }, [watchedId]);
+
   const visibleAudits = audits.filter(audit => {
     const location = `${warehouses.find(item => item.id === audit.warehouse_id)?.name || ''} ${auditSubwarehouses.find(item => item.id === audit.subwarehouse_id)?.name || ''}`;
     // «Todas» muestra las tomas vigentes; las anuladas tienen su propio filtro.
@@ -425,7 +473,8 @@ export default function AuditOperations({
       }
       setError(`${selectedAudit.plan_id ? 'Conteo de la línea completo' : 'Conteo completo'}. Continúa con la conciliación.`);
     } catch (error) {
-      setError(error.message);
+      // Un SKU que pasó a otra línea mientras se contaba impide guardar: se actualiza la toma y se avisa cuál fue.
+      if (!(watchedId != null && await syncRef.current())) setError(error.message);
     } finally {
       setCompletingCount(false);
     }
@@ -443,6 +492,19 @@ export default function AuditOperations({
     setError(extras.physical_qty == null
       ? `Producto ${line.snapshot_code} agregado a la toma. Registra su conteo físico.`
       : `Producto ${line.snapshot_code} agregado con ${extras.physical_qty} unidades contadas.`);
+  }
+
+  // Trae un SKU de otra línea a la que se cuenta; el maestro se recarga porque su línea cambió.
+  async function bringProduct(product, payload) {
+    const result = await api(`/api/audits/${selectedAudit.id}/bring`, {
+      method: 'POST', body: JSON.stringify({ product_id: product.id, ...payload })
+    });
+    setAddProduct(null);
+    const updatedLines = await openAudit(selectedAudit);
+    setHistoryVersion(version => version + 1);
+    if (updatedLines) focusCountLine(result.line, updatedLines);
+    await refresh();
+    setError(result.message);
   }
 
   function openRegisterNew(term) {
@@ -501,6 +563,7 @@ export default function AuditOperations({
       await openAudit(updated || selectedAudit);
     } else {
       await openAudit(selectedAudit);
+      await refresh();  // la línea del SKU cambió en el maestro
     }
     setHistoryVersion(version => version + 1);
     setError(result.message);
@@ -687,13 +750,14 @@ export default function AuditOperations({
   }
 
   if (tab === 'planes' || tab === 'plan') return <AuditPlans tab={tab} onEvaluate={onEvaluate} setTab={setTab} planId={planId} setPlanId={setPlanId}
-    draft={planDraft} clearDraft={() => setPlanDraft(null)} warehouses={warehouses} subwarehouses={auditSubwarehouses}
+    view={planView} setView={setPlanView} draft={planDraft} clearDraft={() => setPlanDraft(null)} warehouses={warehouses} subwarehouses={auditSubwarehouses}
     audits={audits} refresh={refresh} openAudit={openAudit} setError={setError} isAdmin={isAdmin} canSupervise={canSupervise} currentUserId={currentUserId}/>;
 
   if (tab === 'inventariado') return <AuditHistory audits={audits} warehouses={warehouses}
     subwarehouses={auditSubwarehouses} onBack={() => setTab('inicio')}/>;
 
   if (tab === 'inicio') {
+    const listPage = Math.min(auditPage, Math.max(1, Math.ceil(visibleAudits.length / LIST_PAGE_SIZE)));
     const current = audits.filter(audit => !isAnnulledAudit(audit));
     const annulledCount = audits.length - current.length;
     const openAudits = current.filter(audit => !isClosedAudit(audit)).length;
@@ -727,15 +791,15 @@ export default function AuditOperations({
       <div className="audit-create-note audit-field-wide"><ClipboardList size={17}/><span>Se incluyen los productos del stock vigente de la ubicación.</span></div>
       <button className="primary audit-field-wide audit-create-submit">Crear y comenzar <ArrowRight size={16}/></button>
     </form>}
-    <div className="audit-history-filters">
-      <div className="product-search"><Search size={16}/><input value={auditSearch} onChange={event=>setAuditSearch(event.target.value)} placeholder="Buscar número, almacén o responsable"/></div>
+    <div className="audit-history-filters" ref={auditListRef}>
+      <div className="product-search"><Search size={16}/><input value={auditSearch} onChange={event=>{setAuditSearch(event.target.value);setAuditPage(1)}} placeholder="Buscar número, almacén o responsable"/></div>
       <div className="audit-segmented" role="radiogroup" aria-label="Filtrar por estado">
         {statusOptions.map(([value, label, count]) => <button key={value} type="button" role="radio" aria-checked={statusFilter===value}
-          className={statusFilter===value?'selected':''} onClick={()=>setStatusFilter(value)}>{label}<span>{count}</span></button>)}
+          className={statusFilter===value?'selected':''} onClick={()=>{setStatusFilter(value);setAuditPage(1)}}>{label}<span>{count}</span></button>)}
       </div>
     </div>
     <div className="table-wrap audit-table audit-list-table"><table><thead><tr><th>Auditoría</th><th>Ubicación</th><th>Responsable</th><th>Periodo</th><th>Progreso</th><th>Estado</th><th></th></tr></thead><tbody>
-      {visibleAudits.map(audit=>{
+      {visibleAudits.slice((listPage-1)*LIST_PAGE_SIZE,listPage*LIST_PAGE_SIZE).map(audit=>{
         const location=warehouses.find(item=>item.id===audit.warehouse_id);
         const sub=auditSubwarehouses.find(item=>item.id===audit.subwarehouse_id);
         const summary=auditSummary?.id===audit.id?auditSummary:null;
@@ -753,6 +817,8 @@ export default function AuditOperations({
       })}
       {!visibleAudits.length&&<tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><Search size={22}/><b>No hay auditorías para mostrar.</b></div></td></tr>}
     </tbody></table></div>
+    <PaginationControls page={listPage} pageSize={LIST_PAGE_SIZE} totalItems={visibleAudits.length} hideWhenSingle numbered
+      onPageChange={value=>{setAuditPage(value);if(auditListRef.current?.getBoundingClientRect().top<0)auditListRef.current.scrollIntoView({block:'start'})}}/>
   </section>;
   }
 
@@ -785,7 +851,9 @@ export default function AuditOperations({
   const fallbackLocation = fallbackLocationCode();
   // Cambiar de línea: mismo permiso que contar (toma en conteo y gestor de la toma o administrador).
   const openFamilyChange = labelsEnabled ? line => setFamilyLine(line) : undefined;
-  const familyTarget = familyLine && auditLines.find(line => line.id === familyLine.id);
+  const familyRow = familyLine && auditLines.find(line => line.id === familyLine.id);
+  // Con lo escrito en la fila, aunque no se haya guardado: cantidad y observaciones van con el SKU a la otra línea.
+  const familyTarget = familyRow && withDraft(familyRow, countDrafts.get(familyRow.id));
   const labeledLines = auditLines.filter(line => Number(line.labels_printed || 0) > 0);
   const CurrentStepIcon = stepIcons[Math.min(currentStep, 2)];
 
@@ -885,11 +953,12 @@ export default function AuditOperations({
           fallbackLocation={fallbackLocation} onChangeFamily={openFamilyChange}
           onClose={() => { setQuickLineId(null); setScanTarget(null); }}/>}
       {addProduct && selectedAudit.status === 'EN_PROCESO' &&
-        <AuditAddProduct products={products} lines={auditLines} initialTerm={addProduct.term} scanned={addProduct.scanned}
+        <AuditAddProduct key={addProduct.term} auditId={selectedAudit.id} onBring={bringProduct} products={products} lines={auditLines} initialTerm={addProduct.term} scanned={addProduct.scanned}
           onAdd={addProductToCount} onRegisterNew={openRegisterNew}
           onGoToLine={line => { setAddProduct(null); focusCountLine(line, auditLines); }} onClose={() => setAddProduct(null)}/>}
       {registerOpen && selectedAudit.status === 'EN_PROCESO' &&
-        <AuditProductForm auditId={selectedAudit.id} initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
+        <AuditProductForm auditId={selectedAudit.id} products={products}
+          onUseExisting={code => { setRegisterOpen(false); setRegisterCode(''); setAddProduct({ term: code, scanned: false }); }} initialTerm={registerCode} onRegister={registerProduct} onClose={() => { setRegisterOpen(false); setRegisterCode(''); }}/>}
       {cameraOpen && selectedAudit.status === 'EN_PROCESO' &&
         <InventoryScanner onScan={selectScannedProduct} onClose={() => setCameraOpen(false)}/>}
       {familyTarget && labelsEnabled && <AuditFamilyChange key={familyTarget.id} line={familyTarget} lastSku={auditLines.length === 1}

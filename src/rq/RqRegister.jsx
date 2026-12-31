@@ -223,7 +223,7 @@ function ManualForm({ masters, prefill, ctx, onBack, onDone }) {
         <Field label="Tipo" required><select value={doc.doc_type} onChange={event => set({ doc_type: event.target.value })}><option value="GR">Guía de remisión (GR)</option><option value="NT">Nota de transferencia (NT)</option></select></Field>
         {doc.doc_type === 'GR' && <Field label="Serie" required error={errorFor('doc_series')}><input required value={doc.doc_series} onChange={event => set({ doc_series: event.target.value.toUpperCase() })} placeholder="T001"/></Field>}
         <Field label={doc.doc_type === 'GR' ? 'Correlativo' : 'Número de NT'} required error={errorFor('doc_number')}><input required value={doc.doc_number} onChange={event => set({ doc_number: event.target.value })}/></Field>
-        {doc.doc_type === 'GR' && <Field label="NT relacionada"><input value={doc.nt_number} onChange={event => set({ nt_number: event.target.value })}/></Field>}
+        {doc.doc_type === 'GR' && <Field label="NT relacionada u orden del MRP"><input value={doc.nt_number} placeholder="NT, RQ-000123 o PK-000123" title="Si la guía es de una orden que envió el MRP, escribe su número: se vincula y no se duplica" onChange={event => set({ nt_number: event.target.value })}/></Field>}
         <Field label="RUC emisor"><input value={doc.issuer_ruc} inputMode="numeric" onChange={event => set({ issuer_ruc: event.target.value })}/></Field>
         <Field label="Fecha de emisión" error={errorFor('issue_date')}><input type="date" value={doc.issue_date} onChange={event => set({ issue_date: event.target.value })}/></Field>
         <Field label="Inicio de traslado"><input type="date" value={doc.transfer_start_date} onChange={event => set({ transfer_start_date: event.target.value })}/></Field>

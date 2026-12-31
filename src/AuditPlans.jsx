@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { SettingsDialog } from './settingsUi';
+import { LIST_PAGE_SIZE, PaginationControls } from './AuditControls';
 import { ProgressMeter } from './AuditProgress';
 import PlanLineProgress, { PlanSegments } from './PlanLineProgress';
 import PlanGeneral from './PlanGeneral';
@@ -111,23 +112,24 @@ function Meter({ value, tone }) {
   return <ProgressMeter className="plan-meter" value={value} tone={tone} aria-hidden="true"/>;
 }
 
-export default function AuditPlans({ tab, setTab, planId, setPlanId, draft, clearDraft, warehouses, subwarehouses,
+export default function AuditPlans({ tab, setTab, planId, setPlanId, view, setView, draft, clearDraft, warehouses, subwarehouses,
   audits, refresh, openAudit, onEvaluate, setError, isAdmin, canSupervise, currentUserId }) {
   if (tab === 'plan' && planId) {
     return <PlanDetail planId={planId} setPlanId={setPlanId} setTab={setTab} warehouses={warehouses}
       subwarehouses={subwarehouses} audits={audits} refresh={refresh} openAudit={openAudit} onEvaluate={onEvaluate} setError={setError}
       isAdmin={isAdmin} canSupervise={canSupervise} currentUserId={currentUserId}/>;
   }
-  return <PlanList setTab={setTab} setPlanId={setPlanId} draft={draft} clearDraft={clearDraft} warehouses={warehouses}
+  return <PlanList view={view} setView={setView} setTab={setTab} setPlanId={setPlanId} draft={draft} clearDraft={clearDraft} warehouses={warehouses}
     subwarehouses={subwarehouses} setError={setError} canSupervise={canSupervise}/>;
 }
 
 // ---------- Listado ----------
 
-function PlanList({ setTab, setPlanId, draft, clearDraft, warehouses, subwarehouses, setError, canSupervise }) {
+function PlanList({ view, setView, setTab, setPlanId, draft, clearDraft, warehouses, subwarehouses, setError, canSupervise }) {
   const [plans, setPlans] = useState(null);
   const [showCreate, setShowCreate] = useState(Boolean(draft));
-  const [filter, setFilter] = useState('ABIERTOS');
+  const { filter } = view;
+  const listRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -156,6 +158,11 @@ function PlanList({ setTab, setPlanId, draft, clearDraft, warehouses, subwarehou
     || (filter === 'ABIERTOS' && plan.status === 'ABIERTO')
     || (filter === 'EVALUACION' && plan.status === 'EVALUACION')
     || (filter === 'CERRADOS' && (plan.status === 'CERRADO' || plan.status === 'CERRADO_PARCIAL')));
+  const page = Math.min(view.page, Math.max(1, Math.ceil(visible.length / LIST_PAGE_SIZE)));
+  function changePage(value) {
+    setView({ filter, page: value });
+    if (listRef.current?.getBoundingClientRect().top < 0) listRef.current.scrollIntoView({ block: 'start' });
+  }
 
   return <section className="audit-operation plan-home">
     <div className="audit-page-heading">
@@ -171,17 +178,17 @@ function PlanList({ setTab, setPlanId, draft, clearDraft, warehouses, subwarehou
     </div>
     {showCreate && <PlanCreate draft={draft} warehouses={warehouses} subwarehouses={subwarehouses} setError={setError} canSupervise={canSupervise}
       onCreated={plan => { clearDraft(); setShowCreate(false); openPlan(plan); }}/>}
-    <div className="audit-history-filters">
+    <div className="audit-history-filters" ref={listRef}>
       <div className="audit-segmented" role="radiogroup" aria-label="Filtrar planes por estado">
         {[['ABIERTOS', 'En curso'], ['EVALUACION', 'Por cerrar'], ['CERRADOS', 'Cerrados'], ['TODOS', 'Todos']].map(([value, label]) =>
           <button key={value} type="button" role="radio" aria-checked={filter === value} className={filter === value ? 'selected' : ''}
-            onClick={() => setFilter(value)}>{label}<span>{counts[value]}</span></button>)}
+            onClick={() => setView({ filter: value, page: 1 })}>{label}<span>{counts[value]}</span></button>)}
       </div>
     </div>
     <div className="table-wrap audit-table plan-table"><table>
       <thead><tr><th>Plan</th><th>Ubicación</th><th>Plazo</th><th>Avance por líneas</th><th>Líneas en conteo</th><th>Estado</th><th></th></tr></thead>
       <tbody>
-        {visible.map(plan => {
+        {visible.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE).map(plan => {
           const deadline = deadlineLabel(plan);
           return <tr key={plan.id}>
             <td data-label="Plan"><div className="audit-id-cell"><span className="audit-id-icon"><Layers size={16}/></span><div><b>{plan.number}</b>
@@ -202,6 +209,7 @@ function PlanList({ setTab, setPlanId, draft, clearDraft, warehouses, subwarehou
         {!plans && <tr className="audit-empty-row"><td colSpan="7"><div className="audit-empty-state"><RefreshCw size={20}/><b>Cargando planes…</b></div></td></tr>}
       </tbody>
     </table></div>
+    <PaginationControls page={page} pageSize={LIST_PAGE_SIZE} totalItems={visible.length} onPageChange={changePage} hideWhenSingle numbered/>
   </section>;
 }
 

@@ -1,4 +1,4 @@
-import { ClipboardCheck, ClipboardList, Database, FileChartColumn, LayoutDashboard, PackageCheck, QrCode, Settings, Warehouse } from 'lucide-react';
+import { Boxes, Calculator, ClipboardCheck, ClipboardList, Database, FileChartColumn, Layers, LayoutDashboard, PackageCheck, QrCode, Settings, Warehouse } from 'lucide-react';
 
 // Un solo color de acción en todo el sistema: el azul institucional. Así el botón principal, la pestaña activa o el
 // chip seleccionado se ven igual en cualquier módulo, y el color queda libre para informar (rojo faltante o anular,
@@ -12,12 +12,22 @@ const families = { analysis: brand, masters: brand, operation: brand, system: br
 export const modules = [
   { label: 'Dashboard 360°', key: 'dashboard', ...families.analysis, icon: LayoutDashboard, group: 'General',
     description: 'Exactitud, impacto y seguimiento de los inventarios en una sola vista.' },
-  { label: 'Toma de inventario', key: 'audits', ...families.operation, icon: ClipboardList, group: 'Operación',
-    description: 'Conteo, conciliación y cierre de cada auditoría.',
-    children: [{ label: 'Evaluación de almacenes', key: 'audits', ...families.operation, icon: ClipboardCheck, group: 'Toma de inventario',
-      description: 'Evalúa el almacén de cada inventario cerrado con criterios editables.' }] },
-  { label: 'RQ', key: 'receipts', ...families.operation, icon: PackageCheck, group: 'Operación',
-    description: 'Gestión integral de requerimientos (RQ): registro, picking, packing, despacho y entrega.' },
+  { label: 'Inventarios', key: 'audits', ...families.operation, icon: Layers, group: 'Operación',
+    description: 'Toma de inventario y evaluación de almacenes.',
+    children: [
+      { label: 'Toma de inventario', key: 'audits', ...families.operation, icon: ClipboardList, group: 'Inventarios',
+        description: 'Conteo, conciliación y cierre de cada auditoría.' },
+      { label: 'Evaluación de almacenes', key: 'audits', ...families.operation, icon: ClipboardCheck, group: 'Inventarios',
+        description: 'Evalúa el almacén de cada inventario cerrado con criterios editables.' },
+    ] },
+  { label: 'Abastecimiento', key: 'receipts', ...families.operation, icon: Boxes, group: 'Operación',
+    description: 'Planificación de materiales (MRP) y gestión de requerimientos (RQ).',
+    children: [
+      { label: 'MRP', key: 'receipts', ...families.operation, icon: Calculator, group: 'Abastecimiento',
+        description: 'Requerimientos, existencias, compras y transferencias, con análisis y pronóstico de la demanda.' },
+      { label: 'RQ', key: 'receipts', ...families.operation, icon: PackageCheck, group: 'Abastecimiento',
+        description: 'Gestión integral de requerimientos (RQ): registro, picking, packing, despacho y entrega.' },
+    ] },
   { label: 'Etiquetas QR', key: 'labels', ...families.operation, icon: QrCode, group: 'Operación',
     description: 'Diseño e impresión de etiquetas QR en la medida que necesites.' },
   { label: 'Reportes e históricos', key: 'reports', ...families.analysis, icon: FileChartColumn, group: 'Análisis',
@@ -30,9 +40,10 @@ export const modules = [
     description: 'Tu cuenta, usuarios y permisos de acceso.' },
 ];
 
-// Un submódulo comparte el acceso de su módulo y aparece debajo de él en el menú.
-export const withChildren = list => list.flatMap(module => [module, ...(module.children || [])]);
-export const moduleByLabel = label => withChildren(modules).find(module => module.label === label) || modules[0];
+// Un módulo con submódulos solo los agrupa: en el menú se abre y se cierra, y lo que se visita es cada submódulo.
+// Los submódulos comparten el acceso de su módulo.
+export const pagesOf = list => list.flatMap(module => module.children || [module]);
+export const moduleByLabel = label => pagesOf(modules).find(module => module.label === label) || modules[0];
 
 // Variables CSS del módulo activo; se aplican en el contenedor principal.
 export const moduleStyle = module => ({
@@ -79,6 +90,8 @@ export function messageTone(text) {
   if (/no se pudo|error|fall[óo]|inválid|denegad|no autorizado/i.test(value)) return 'error';
   // Cambio de línea de un SKU y etiquetas en cola o enviadas a impresión durante la toma.
   if (/(pasó a la línea|salió de esta toma|en la cola \(|enviad[oa]s? a impresión)/i.test(value)) return 'success';
+  // Avisos de SKU que otra línea envió a la toma o se llevó de ella.
+  if (/^(llegó de otra línea|pasó a otra línea):/i.test(value)) return 'success';
   // Planes por líneas: agregar, iniciar, reasignar, posponer o recontar una línea y cambiar el límite en paralelo.
   if (/(se agregó al plan|iniciad[oa]:|reasignad[oa] a|pasó al final del orden|se recontará|^líneas en paralelo:)/i.test(value)) return 'success';
   if (/(guardad[oa]s?|completad[oa]s?|completo\.|agregad[oa]|cread[oa]|registr(ó|ad[oa])|finalizad[oa]|reabiert[oa]|aplicad[oa]s?|cerrad[oa]s?|cerraron|actualizad[oa]s?|restablecid[oa]s?|eliminad[oa]|anulad[oa]|(des)?activad[oa])/i.test(value)) return 'success';

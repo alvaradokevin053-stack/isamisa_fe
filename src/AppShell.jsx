@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CloudOff, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CloudOff, Info, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Search, Sparkles, X } from 'lucide-react';
 import { avatarColor, firstName, greeting, initials, moduleStyle } from './moduleTheme';
 import { formatClock, timeAgo, useNow } from './settingsUtils';
 
@@ -30,12 +30,33 @@ function NavItem({ item, section, onSelect, child = false }) {
   </button>;
 }
 
+// Módulo con submódulos: el clic los abre o los cierra, sin salir de la pantalla actual.
+function NavBranch({ item, section, onSelect, collapsed, open, onToggle }) {
+  const inside = item.children.some(child => child.label === section);
+  const Icon = item.icon;
+  const id = `nav-${item.key}`;
+  return <div className={`nav-branch${open ? ' open' : ''}`}>
+    <button type="button" className={`nav-item nav-parent${inside ? ' inside' : ''}`} style={moduleStyle(item)} data-label={item.label} aria-label={collapsed ? item.label : undefined}
+      aria-expanded={open} aria-controls={id} onClick={onToggle}>
+      <span className="nav-icon"><Icon size={17} aria-hidden="true"/></span>
+      <span className="nav-text">{item.label}</span>
+      <ChevronDown className="nav-chevron" size={16} aria-hidden="true"/>
+    </button>
+    <div className="nav-fold" id={id} role="group" aria-label={`Submódulos de ${item.label}`} inert={!open}><div className="nav-fold-in"><div className="nav-children">
+      {item.children.map(child => <NavItem key={child.label} item={child} section={section} onSelect={onSelect} child/>)}
+    </div></div></div>
+  </div>;
+}
+
 export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, onClose, user, onAccount, onSignOut }) {
   const groups = useMemo(() => items.reduce((list, item) => {
     const last = list[list.length - 1];
     if (last?.name === item.group) last.items.push(item); else list.push({ name: item.group, items: [item] });
     return list;
   }, []), [items]);
+  // Un módulo abierto a la vez. Al entrar a un submódulo por otro camino (buscador, enlaces), el suyo se abre solo.
+  const [branch, setBranch] = useState('');
+  useEffect(() => { setBranch(items.find(item => item.children?.some(child => child.label === section))?.label || ''); }, [section]);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(null);
   useEffect(() => {
@@ -63,15 +84,10 @@ export function Sidebar({ items, section, onSelect, collapsed, onToggle, open, o
       <nav className="sidebar-nav" aria-label="Menú principal">
         {groups.map(group => <div className="nav-group" key={group.name}>
           <span className="nav-caption">{group.name}</span>
-          {group.items.map(item => {
-            // El submódulo aparece al entrar a su módulo; en el teléfono, siempre: el menú se cierra al elegir.
-            const showChildren = item.children && (open || section === item.label || item.children.some(child => child.label === section));
-            return <div className="nav-branch" key={item.label}>
-              <NavItem item={item} section={section} onSelect={onSelect}/>
-              {showChildren && <div className="nav-children">{item.children.map(child =>
-                <NavItem key={child.label} item={child} section={section} onSelect={onSelect} child/>)}</div>}
-            </div>;
-          })}
+          {group.items.map(item => (item.children
+            ? <NavBranch key={item.label} item={item} section={section} onSelect={onSelect} collapsed={collapsed}
+                open={branch === item.label} onToggle={() => setBranch(value => (value === item.label ? '' : item.label))}/>
+            : <NavItem key={item.label} item={item} section={section} onSelect={onSelect}/>))}
         </div>)}
       </nav>
       <div className="sidebar-bottom" ref={menuRef}>

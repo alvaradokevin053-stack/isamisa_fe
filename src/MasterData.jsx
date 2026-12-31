@@ -1,13 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Database, Download, Eye, FileSpreadsheet, Trash2, Upload } from 'lucide-react';
 import { api } from './api';
+import { LIST_PAGE_SIZE, PaginationControls } from './AuditControls';
 import ProductDirectory from './ProductDirectory';
+import ProductFamilies from './ProductFamilies';
 import StockBaseDetail, { exportStockExcel, stockDate, StockStatus } from './StockBaseDetail';
 
-const tabs = [['upload', 'Cargar stock'], ['catalog', 'Catálogo'], ['history', 'Historial']];
+const tabs = [['upload', 'Cargar stock'], ['catalog', 'Catálogo'], ['families', 'Líneas'], ['history', 'Historial']];
 const dateKey = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' });
 const number = new Intl.NumberFormat('es-PE');
 const maximumSelection = 500;
+const amount = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 4 });
 
 function locationParams(location) {
   const [warehouse, subwarehouse] = location.split(':');
@@ -95,6 +98,38 @@ function StockConfirmation({ confirmation, onDismiss, onConfirm }) {
   </dialog>;
 }
 
+// Un grupo del resumen: se abre para ver qué SKU son.
+function ChangeGroup({ label, count, rows, tone = '', render }) {
+  if (!count) return null;
+  return <details className={`load-group ${tone}`}>
+    <summary><strong>{number.format(count)}</strong> <span>{label}</span></summary>
+    <ul>{rows.map(row => <li key={row.code}><b>{row.code}</b> <span>{row.description}</span> <em>{render(row)}</em></li>)}</ul>
+    {count > rows.length && <small>Se muestran los primeros {rows.length}.</small>}
+  </details>;
+}
+
+// Qué hará la carga: solo productos nuevos, stock y precio.
+function LoadSummary({ preview }) {
+  const change = row => `${amount.format(row.before)} → ${amount.format(row.after)}`;
+  return <div className="load-summary">
+    <div className="load-figures">
+      <div><strong>{number.format(preview.new_count)}</strong><span>Productos nuevos</span></div>
+      <div><strong>{number.format(preview.stock_count)}</strong><span>Cambian de stock</span></div>
+      <div><strong>{number.format(preview.price_count)}</strong><span>Cambian de precio</span></div>
+      <div><strong>{number.format(preview.same_count)}</strong><span>Sin cambios</span></div>
+    </div>
+    <ChangeGroup label={preview.new_count === 1 ? 'producto nuevo' : 'productos nuevos'} count={preview.new_count} rows={preview.new} render={row => `${row.family || 'Sin línea'} · ${amount.format(row.quantity)}`}/>
+    <ChangeGroup label="con stock distinto" count={preview.stock_count} rows={preview.stock} render={change}/>
+    <ChangeGroup label={`con precio distinto${preview.price_jumps ? ` · ${number.format(preview.price_jumps)} con más de 50 % de variación o cambio de moneda` : ''}`} tone={preview.price_jumps ? 'warn' : ''}
+      count={preview.price_count} rows={preview.prices} render={row => `${row.currency_before} ${amount.format(row.before)} → ${row.currency} ${amount.format(row.after)}`}/>
+    <ChangeGroup label="con otra línea en el archivo; se mantiene la del sistema" count={preview.kept_count} rows={preview.kept_families}
+      render={row => <>Archivo: {row.file_family} → se mantiene <b>{row.family}</b></>}/>
+    <ChangeGroup label="con otra unidad en el archivo; se mantiene la del sistema. Revisa que la cantidad corresponda" tone="warn" count={preview.unit_count} rows={preview.units}
+      render={row => `Archivo: ${row.file_unit} · Sistema: ${row.unit}`}/>
+    <ChangeGroup label="fuera del archivo: sin stock en esta ubicación" tone={preview.missing_with_stock ? 'warn' : ''} count={preview.missing_count} rows={preview.missing} render={change}/>
+  </div>;
+}
+
 export default function MasterData({ products, warehouses, refresh, uploadFile, setError }) {
   const [tab, setTab] = useState('upload');
   const [subwarehouses, setSubwarehouses] = useState([]);
@@ -102,6 +137,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
   const [destination, setDestination] = useState('');
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [accepted, setAccepted] = useState(false);
   const [importedId, setImportedId] = useState(null);
   const [overview, setOverview] = useState(null);
   const [detailId, setDetailId] = useState(null);
@@ -112,6 +148,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
   const [error, setLocalError] = useState('');
   const [selected, setSelected] = useState([]);
   const [filters, setFilters] = useState({ from: '', to: '', status: '' });
+  const [historyPage, setHistoryPage] = useState(1);
   const [confirmation, setConfirmation] = useState(null);
   const [showProducts, setShowProducts] = useState(false);
   const fileInput = useRef(null);
@@ -180,11 +217,13 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
     setScope(value);
     setOverview(null);
     setSelected([]);
+    setHistoryPage(1);
     closeBase();
   }
 
   async function validateFile() {
     setPreview(null);
+    setAccepted(false);
     setImportedId(null);
     await run(async () => {
       if (!file.name.toLowerCase().endsWith('.xlsx')) throw new Error('Selecciona un archivo Excel .xlsx.');
@@ -199,7 +238,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       params.set('expected_version', preview.next_version);
       try {
         const result = await uploadFile(`/api/stock-imports?${params}`, file);
-        setNotice(`Base cargada para ${result.warehouse}. Se registraron ${number.format(result.added)} líneas.${result.kept_count ? ` Se mantuvo la línea corregida en inventario de ${number.format(result.kept_count)} SKU.` : ''}`);
+        setNotice(`Base cargada para ${result.warehouse}. ${number.format(result.new_count)} productos nuevos, ${number.format(result.stock_count)} con stock actualizado y ${number.format(result.price_count)} con precio actualizado.`);
         setImportedId(result.import_id);
         setPreview(null);
         setFile(null);
@@ -226,6 +265,9 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
     setRevision(value => value + 1);
   }
 
+  const failFamilies = useCallback(message => { setNotice(''); setLocalError(message); }, []);
+  const noticeFamilies = useCallback(message => { setLocalError(''); setNotice(message); }, []);
+
   function requestBaseDeletion(bases) {
     const lines = bases.reduce((total, base) => total + base.lines, 0);
     const hasCurrent = bases.some(base => base.is_current);
@@ -249,6 +291,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
   function changeHistoryFilter(name, value) {
     setFilters(previous => ({ ...previous, [name]: value }));
     setSelected([]);
+    setHistoryPage(1);
   }
 
   const bases = overview?.bases || [];
@@ -258,6 +301,8 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
     return (!filters.status || filters.status === base.status)
       && (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to);
   });
+  // Tras eliminar o filtrar puede haber menos páginas que la elegida.
+  const currentPage = Math.min(historyPage, Math.max(1, Math.ceil(history.length / LIST_PAGE_SIZE)));
   const selectedBases = history.filter(base => selected.includes(base.id) && base.status !== 'deleted');
 
   return <section className="panel product-master stock-master">
@@ -269,10 +314,10 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
       </nav>
     </div>
     <Indicators summary={overview?.summary}/>
-    <div className="stock-scope">
+    {tab !== 'families' && <div className="stock-scope">
       <LocationSelect label="Filtrar panel, catálogo e historial" placeholder="Todas las ubicaciones" warehouses={warehouses} subwarehouses={subwarehouses}
         value={scope} onChange={changeScope} disabled={busy}/>
-    </div>
+    </div>}
 
     {error && <div className="stock-feedback stock-feedback-error" role="alert">{error}</div>}
     {notice && <div className="stock-feedback stock-feedback-success" role="status">
@@ -287,7 +332,7 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
         {!error && <p className="muted" role="status">Cargando base…</p>}
       </div>) : <>
       {tab === 'upload' && <section className="stock-load-workspace">
-        <div className="stock-section-heading"><div><h3>Cargar stock</h3></div>
+        <div className="stock-section-heading"><div><h3>Cargar stock</h3><p>Crea los productos nuevos y actualiza stock y precio. La línea, la descripción y la unidad de los que ya existen no cambian.</p></div>
           <button type="button" className="secondary" onClick={() => exportStockExcel([], 'Plantilla_DM_Stock.xlsx').catch(err => setLocalError(err.message))}><Download size={16}/> Descargar plantilla</button>
         </div>
         <div className="stock-load-grid">
@@ -312,12 +357,12 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
             <ul className="stock-preview-errors">{preview.errors.map((item, index) => <li key={index}>{item}</li>)}</ul>
             {preview.error_count > preview.errors.length && <p className="muted">Se muestran los primeros {preview.errors.length} errores.</p>}
           </> : <p>{preview.current_base ? `La versión v${preview.current_base.version} pasará al historial. ` : ''}La versión v{preview.next_version} quedará vigente.</p>}
-          {preview.kept_count > 0 && <details className="stock-preview-kept">
-            <summary>{number.format(preview.kept_count)} SKU {preview.kept_count === 1 ? 'mantiene su línea corregida' : 'mantienen su línea corregida'} en inventario; no se usa la del archivo</summary>
-            <ul>{preview.kept_families.map(item => <li key={item.code}><b>{item.code}</b> Archivo: {item.file_family || 'sin línea'} → se mantiene <b>{item.family}</b></li>)}</ul>
-            {preview.kept_count > preview.kept_families.length && <p className="muted">Se muestran los primeros {preview.kept_families.length}.</p>}
-          </details>}
-          <button type="button" className="primary" disabled={busy || preview.error_count > 0} onClick={confirmImport}><CheckCircle2 size={16}/> Confirmar carga</button>
+          {preview.error_count === 0 && <LoadSummary preview={preview}/>}
+          {preview.error_count === 0 && preview.missing_with_stock > 0 && <label className="load-accept">
+            <input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/>
+            <span>Confirmo que el archivo está completo. {number.format(preview.missing_with_stock)} SKU con stock no vienen en él y quedarán sin stock en esta ubicación.</span>
+          </label>}
+          <button type="button" className="primary" disabled={busy || preview.error_count > 0 || (preview.missing_with_stock > 0 && !accepted)} onClick={confirmImport}><CheckCircle2 size={16}/> Confirmar carga</button>
         </section>}
       </section>}
 
@@ -325,9 +370,11 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
         <div className="stock-section-heading"><div><h3>{showProducts ? 'Maestro de productos' : 'Bases vigentes'}</h3></div>
           <button type="button" className="secondary" onClick={() => setShowProducts(value => !value)}>{showProducts ? 'Volver a bases vigentes' : 'Gestionar productos'}</button>
         </div>
-        {showProducts ? <ProductDirectory products={products} refresh={refreshProducts} uploadFile={uploadFile} setError={setError}/> :
+        {showProducts ? <ProductDirectory refresh={refreshProducts} uploadFile={uploadFile} setError={setError} onNotice={setNotice}/> :
           <BaseTable bases={currentBases} busy={busy} onOpen={showBase} empty={overview ? 'Sin base vigente para el filtro seleccionado.' : 'Consultando bases de stock…'}/>}
       </section>}
+
+      {tab === 'families' && <ProductFamilies onError={failFamilies} onNotice={noticeFamilies} onChanged={() => { void refreshProducts(); }}/>}
 
       {tab === 'history' && <section className="stock-history-workspace">
         <div className="stock-section-heading"><div><h3>Historial de bases</h3></div>
@@ -342,9 +389,10 @@ export default function MasterData({ products, warehouses, refresh, uploadFile, 
           </select></label>
         </div>
         {selected.length >= maximumSelection && <p className="muted">La selección admite hasta {maximumSelection} bases por operación.</p>}
-        <BaseTable history bases={history} selected={selected} busy={busy} onOpen={showBase}
+        <BaseTable history bases={history.slice((currentPage - 1) * LIST_PAGE_SIZE, currentPage * LIST_PAGE_SIZE)} selected={selected} busy={busy} onOpen={showBase}
           onSelect={id => setSelected(values => values.includes(id) ? values.filter(value => value !== id) : [...values, id])}
           empty={overview ? 'No hay bases para los filtros seleccionados.' : 'Consultando historial…'}/>
+        <PaginationControls page={currentPage} pageSize={LIST_PAGE_SIZE} totalItems={history.length} onPageChange={setHistoryPage} hideWhenSingle numbered/>
       </section>}
     </>}
 

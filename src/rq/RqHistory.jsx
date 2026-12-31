@@ -93,7 +93,7 @@ export function RqDetail({ id, ctx, onClose }) {
     <header className="rq-detail-head">
       <div>
         <div className="rq-title-row"><h3>{detail.number}</h3><StatusBadge status={detail.status}/><PriorityBadge priority={detail.priority}/></div>
-        <p>{docLabel(detail)} · registrado {dateTime(detail.created_at)} por {detail.created_by} · origen {detail.source}</p>
+        <p>{docLabel(detail)} · registrado {dateTime(detail.created_at)} por {detail.created_by} · origen {detail.source}{detail.mrp && ctx.openMrp && <> · <button type="button" className="rq-link" onClick={() => ctx.openMrp(detail.mrp.id)}>Ver {detail.mrp.number} en el MRP</button></>}</p>
       </div>
       <div className="rq-toolbar">
         <button type="button" className="secondary compact-btn" onClick={() => detailPdf(detail).catch(fail)}><Download size={14}/> PDF</button>

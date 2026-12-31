@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, Database, Layers, LogIn, LogOut, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, ClipboardCheck, ArrowLeft, ArrowLeftRight, ArrowRight, Database, Plus, Search, X } from 'lucide-react';
 import { api } from './api';
 
-// Cambio de línea de un SKU mal clasificado: se elige cualquier línea registrada en la base de datos y la línea se
-// cambia solo en la misma base de stock vigente del almacén (no se crea otra) y en el maestro de productos. En el
-// inventario por línea (toma de una línea de plan) el SKU además desaparece de la toma y la línea que se cuenta
-// descuenta su SKU y su valorizado; el plan no abre, mueve ni suma nada en otras líneas.
-// Si la línea no existe, «Registrar línea» la crea con este SKU en la base de stock vigente del almacén.
+// Cambio de línea de un SKU mal clasificado: se elige la línea y el motivo, y el sistema aplica siempre la misma regla.
+// La línea se corrige en la base central del almacén y en el maestro, y el SKU se cuenta una sola vez: en la toma de la
+// otra línea si está en conteo, en su turno si está pendiente o, si nadie más lo contaría, en esta misma toma.
 const SUGGESTIONS = [
   'Error de clasificación en el ERP',
   'Línea mal asignada en el maestro',
@@ -18,10 +16,13 @@ const key = value => String(value || '').trim().toLocaleLowerCase('es-PE');
 // Sin mayúsculas ni tildes: así no se registra dos veces la misma línea.
 const plain = value => key(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
 const MAX_FAMILY = 100;
-const money = (value, currency) => `${currency} ${value.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// En una toma general o selectiva, cuántos SKU de esa línea hay en la toma (referencia para elegir).
-const optionTag = (option, plan) => (!plan && option.skus ? `${option.skus} SKU en esta toma` : '');
+
+// Dónde se contará el SKU, en una frase.
+function outcome(option) {
+  if (option.effect === 'RECLASIFICAR') return 'Se sigue contando en esta toma.';
+  return option.kind === 'CONTEO' ? `Pasa ahora a la toma de ${option.responsible}.` : `Se contará en el turno de ${option.family}.`;
+}
 
 export default function AuditFamilyChange({ line, lastSku = false, onClose, onChanged }) {
   const dialog = useRef(null);
@@ -36,6 +37,7 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [version, setVersion] = useState(0);
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -44,7 +46,7 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
       .then(result => { if (active) setData(result); })
       .catch(failure => { if (active) setLoadError(failure.message); });
     return () => { active = false; };
-  }, [line.id]);
+  }, [line.id, version]);
 
   const options = useMemo(() => {
     const term = key(search);
@@ -56,15 +58,13 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
   const duplicate = creating && cleanName ? data?.options.find(option => plain(option.family) === plain(cleanName)) : null;
   const validName = cleanName.length > 1 && !isCurrent && !duplicate;
   const chosen = creating
-    ? validName ? { family: cleanName, effect: plan ? 'SALIR' : 'RECLASIFICAR' } : null
+    ? validName ? { ...data.new_line, family: cleanName } : null
     : data?.options.find(option => option.family === family);
   const cleanReason = reason.trim().replace(/\s+/g, ' ');
   const reasonShort = cleanReason.length < MIN_REASON;
+  const counted = line.physical_qty != null;
   const ready = Boolean(chosen) && !reasonShort && !saving;
-  const cost = Number(line.snapshot_unit_cost);
-  const value = line.snapshot_unit_cost != null && Number.isFinite(cost)
-    ? money(Number(line.system_qty || 0) * cost, (line.snapshot_currency || 'PEN').toUpperCase()) : 'sin costo';
-  const leaves = plan && chosen && chosen.effect !== 'RECLASIFICAR';
+  const leaves = chosen?.effect === 'TRANSFERIR';
 
   function choose(option) {
     setFamily(option.family);
@@ -92,12 +92,16 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
     setError('');
     try {
       const result = await api(`/api/audit-lines/${line.id}/family`, {
-        method: 'POST', body: JSON.stringify({ family: chosen.family, reason: cleanReason, new_line: creating })
+        method: 'POST', body: JSON.stringify({ family: chosen.family, reason: cleanReason, new_line: creating,
+          ...(leaves ? { physical_qty: line.physical_qty, count_reason: (line.reason || '').slice(0, 80), condition: line.condition || 'NORMAL',
+            notes: line.notes || '', location_code: line.location_code || '', lot: line.lot || '' } : {}) })
       });
       await onChanged(result);
     } catch (failure) {
       setError(failure.message);
       setSaving(false);
+      // Otra persona pudo iniciar, contar o cerrar la línea: se muestra cómo está ahora.
+      if (failure.status === 409) setVersion(value => value + 1);
     }
   }
 
@@ -115,7 +119,6 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
           <div className="audit-family-sku"><b>{line.snapshot_code}</b><span>{line.snapshot_description}</span></div>
           <dl>
             <div><dt>Stock sistema</dt><dd>{line.system_qty} {line.snapshot_unit}</dd></div>
-            <div><dt>Valorizado</dt><dd>{value}</dd></div>
             <div><dt>Línea</dt><dd className="audit-family-route">{line.snapshot_family || 'Sin línea'}
               {chosen && <><ArrowRight size={14} aria-hidden="true"/><b>{chosen.family}</b></>}</dd></div>
           </dl>
@@ -146,12 +149,10 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
             </div>
             <div className="audit-family-options" role="radiogroup" aria-label="Nueva línea">
               {options.map(option => {
-                const tag = optionTag(option, plan);
                 return <label key={option.family} className={family === option.family ? 'selected' : ''}>
                   <input type="radio" name="audit-family" value={option.family} checked={family === option.family} disabled={saving}
                     onChange={() => choose(option)}/>
                   <b>{option.family}</b>
-                  {tag && <em>{tag}</em>}
                 </label>;
               })}
               {!options.length && <p className="audit-family-empty">{data.options.length ? `Sin coincidencias para «${search.trim()}».` : 'No hay otras líneas registradas.'} Puedes crearla con «Registrar línea».</p>}
@@ -177,21 +178,11 @@ export default function AuditFamilyChange({ line, lastSku = false, onClose, onCh
         </section>
 
         {chosen && <ul className="audit-family-summary" aria-label="Qué pasará">
-          {leaves
-            ? <li><LogOut size={14}/>Sale de esta toma: −1 SKU y −{value} en {line.snapshot_family || 'su línea'}</li>
-            : <li><LogIn size={14}/>Se queda en esta toma con la línea {chosen.family}</li>}
-          {creating && data.has_base && <li><Database size={14}/>{data.stock_rows
-            ? 'La línea nueva se registra con este SKU en la base de stock del almacén y en el maestro'
-            : `El SKU no está en la base de stock del almacén: se agrega con la línea nueva y stock ${line.system_qty}`}</li>}
-          {creating && data.has_base && (data.stock_rows > 0 || Number(line.system_qty) !== 0
-            ? <li><Layers size={14}/>Los siguientes inventarios de {chosen.family} lo tomarán desde esa base</li>
-            : <li className="warn"><AlertCircle size={14}/>Con stock 0 no entra a los inventarios hasta que tenga stock</li>)}
-          {creating && !data.has_base && <li className="warn"><AlertCircle size={14}/>Este almacén no tiene base de stock vigente: la línea solo quedará en el maestro</li>}
-          {!creating && <li><Database size={14}/>Solo se corrige en la base de stock vigente y en el maestro: {line.snapshot_family || 'Sin línea'} → {chosen.family}</li>}
-          <li><ShieldCheck size={14}/>Se mantiene aunque un Excel cargado después traiga otra línea</li>
-          {leaves && <li><Layers size={14}/>{creating ? 'El plan en curso no la agrega solo: un supervisor puede sumarla con «Agregar línea»' : 'El plan no abre, mueve ni suma nada en otras líneas'}</li>}
-          {leaves && line.physical_qty != null && <li className="warn"><AlertCircle size={14}/>Se descarta su conteo de {line.physical_qty}</li>}
-          {leaves && lastSku && <li className="warn"><AlertCircle size={14}/>Es el último SKU: la toma se anula y la línea queda sin stock</li>}
+          <li><Database size={14}/>{data.has_base ? 'Se actualiza en la base central y en el maestro.' : 'Se actualiza en el maestro: este almacén no tiene base de stock vigente.'}</li>
+          {plan && <li><ArrowLeftRight size={14}/>{outcome(chosen)}</li>}
+          {leaves && (counted || line.notes) && <li><ClipboardCheck size={14}/><span>Lleva lo registrado: {[counted ? `${line.physical_qty} ${line.snapshot_unit} contados` : 'por contar',
+            line.condition === 'FALLADO' && 'fallado', line.notes && `«${line.notes}»`].filter(Boolean).join(' · ')}</span></li>}
+          {leaves && lastSku && <li className="warn"><AlertCircle size={14}/>Es el último SKU: esta toma se anulará.</li>}
         </ul>}
         {error && <p className="audit-family-alert bad" role="alert"><AlertCircle size={15}/>{error}</p>}
       </div>

@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Info, Plus } from 'lucide-react';
 import { api } from './api';
 import { QtyStepper } from './auditInputs';
 
 // La línea del producto: en el inventario por línea es la que se está contando; en los demás se elige de las registradas.
-export default function AuditProductForm({ auditId, onRegister, onClose, initialTerm = '' }) {
+export default function AuditProductForm({ auditId, products = [], onRegister, onUseExisting, onClose, initialTerm = '' }) {
   const looksLikeCode = initialTerm && !/\s/.test(initialTerm);
   const dialog = useRef(null);
   const [values, setValues] = useState({
@@ -36,6 +36,10 @@ export default function AuditProductForm({ auditId, onRegister, onClose, initial
     const { name, value } = event.target;
     setValues(previous => ({ ...previous, [name]: value }));
   }
+
+  // Un SKU que ya existe no se registra otra vez: se agrega o se trae de su línea.
+  const wanted = values.code.trim().toLocaleLowerCase('es-PE');
+  const existing = wanted ? products.find(product => String(product.code).trim().toLocaleLowerCase('es-PE') === wanted) : null;
 
   async function submit(event) {
     event.preventDefault();
@@ -70,7 +74,7 @@ export default function AuditProductForm({ auditId, onRegister, onClose, initial
   return <dialog ref={dialog} className="audit-camera-modal audit-product-modal" aria-labelledby="audit-product-title"
     onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
     <div className="audit-page-heading"><div><h2 id="audit-product-title">Registrar producto</h2>
-      <p>Se agrega al maestro y al conteo con stock de sistema 0.</p></div></div>
+      <p>Se agrega al maestro, a la base central del almacén y al conteo, con stock de sistema 0.</p></div></div>
     <form onSubmit={submit}>
       <div className="form-grid">
         <label className="field"><span>SKU</span><input name="code" value={values.code} onChange={change} maxLength={60} autoComplete="off" required autoFocus={!looksLikeCode}/></label>
@@ -100,10 +104,12 @@ export default function AuditProductForm({ auditId, onRegister, onClose, initial
           <label className="field audit-field-wide"><span>Notas</span><input name="notes" value={values.notes} onChange={change} maxLength={2000} placeholder="Dónde y cómo se encontró"/></label>
         </div>
       </fieldset>
+      {existing && <div className="audit-add-note" role="status"><Info size={16}/><span><b>{existing.code}</b> ya existe en la línea {existing.family || 'Sin línea'}: {existing.description}.{' '}
+        <button type="button" className="audit-link-button" disabled={saving} onClick={() => onUseExisting(existing.code)}>Usar ese producto</button></span></div>}
       {error && <p role="alert" className="audit-scan-error">{error}</p>}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={saving} onClick={onClose}>Cancelar</button>
-        <button type="submit" className="primary" disabled={saving}><Plus size={16}/>{saving ? 'Registrando…' : 'Registrar y contar'}</button>
+        <button type="submit" className="primary" disabled={saving || Boolean(existing)}><Plus size={16}/>{saving ? 'Registrando…' : 'Registrar y contar'}</button>
       </div>
     </form>
   </dialog>;

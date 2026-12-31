@@ -73,7 +73,7 @@ function ProfileSection({ currentUser, setCurrentUser, modules, setError, onOpen
       <div className="settings-access-grid">
         {modules.map(module => {
           const Icon = module.icon;
-          return <button type="button" key={module.key} className="settings-access" style={moduleStyle(module)} onClick={() => onOpenModule(module.label)}>
+          return <button type="button" key={module.label} className="settings-access" style={moduleStyle(module)} onClick={() => onOpenModule(module.label)}>
             <span className="settings-access-icon"><Icon size={18}/></span>
             <span><b>{module.label}</b><small>{module.group}</small></span>
           </button>;
